@@ -1,65 +1,10 @@
-AKTUELL / CURRENT: FileDuo 2.0 RC3
-Bitte zuerst README.md, docs/archive/NEU-2.0-RC3.txt, docs/archive/NEU-2.0-RC2.txt, docs/archive/NEU-2.0-RC1.txt und docs/archive/NEU-1.8.0-B1.txt lesen.
-Build: DMG-erstellen.command. Tests: Tests/Tests-ausführen.command.
-Historische Anleitungen folgen; aktuelle Angaben haben Vorrang.
+FileDuo 3.1 / CardCopy 7.0
 
-FolderCopy Light 1.3.7
-macOS 13+, Intel und Apple Silicon.
-Im Terminal im entpackten Ordner: /bin/bash ./DMG-erstellen.command
-Die DMG erscheint unter Distribution. App in Programme ziehen.
-Ohne Developer ID und Notarisierung nur lokaler Testbuild.
-Mehrere Quellordner werden als Unterordner im Ziel angelegt. Bestehende Dateien werden übersprungen, auch wenn sie abweichen. Keine Spiegelung oder Löschung. Symbolische Links/Spezialdateien werden nicht kopiert. SHA-256 für neu kopierte Dateien. NAS vorher im Finder verbinden; nach Trennung manuell erneut verbinden. Unterbrochene Aufträge können fortgesetzt werden; Teilkopien bleiben beim Verwerfen erhalten. Keine gemeinsame Konfiguration mit Pro. Native Kompilierung und NAS-Test noch erforderlich.
+Download: https://github.com/hboxleitner/FileDuo/releases/tag/v3.1.0
+DMG öffnen und App nach Programme ziehen. Vorher alte Apps und aktive Aufträge beenden.
 
-Stabilitätsupdate: Autorelease-Pools pro Datei und Datenblock, Fortschrittsanzeige über einen einzigen aktuellen Snapshot (4 Abfragen/s), keine pro Datei erzwungene Fortschrittsmeldung. App-ID und Wiederaufnahmedaten unverändert. Kein macOS-Laufzeittest durchgeführt.
+Quellcode-Build mit vollständigem Xcode: ./DMG-erstellen.command
+Zwei separate Universal-DMGs mit SHA-256, standardmäßig nicht notarisiert.
 
-Seit 1.0.2: Quellen im Finder mit Cmd+C kopieren und in FolderCopy Light mit Cmd+V oder Einfügen hinzufügen. Alternativ absolute Pfade (ein Pfad je Zeile, auch ~/ oder file://). Dateien, ungültige Ordner und Duplikate werden nicht hinzugefügt. Während eines laufenden oder gespeicherten Auftrags bleibt die Auswahl gesperrt.
-
-Neu 1.0.3: Abschlussdialog und dauerhaft sichtbare farbige Ergebnisanzeige im Hauptfenster. Erfolg, Abbruch und Fehler werden getrennt angezeigt. Übersprungene Dateien sind nicht verifiziert. Kein nativer macOS-Test durchgeführt.
-
-
-Neu 1.1.0: Neue Zweispalten-GUI mit Quellen links, Ziel rechts und Aktions-Buttons in der Mitte.
-
-Neu 1.2.0: GUI im Stil von Pro 4.0.1, farbige Quell-/Zielkarten, dauerhaft sichtbarer Status, ausklappbare Fortschrittsdetails. Keine Änderungen an Kopierkern oder Auftragsverwaltung. Syntaxprüfung ersetzt keinen nativen macOS-Build.
-
-
-Neu in 1.3.0:
-- Umschalter zwischen FolderCopy Light und File Explorer
-- Dual-Pane File Explorer mit Kopieren links↔rechts
-- Auswahl der Darstellung: Automatisch / Hell / Dunkel
-- Doppelklick auf Ordner im Explorer öffnet diesen
-- Pfade in beiden Explorer-Seiten auswählbar bzw. einfügbar
-
-Neu in 1.3.4: Leere Quell- und Zielzeilen öffnen die Ordnerauswahl. Auswahlbuttons bleiben erhalten. Papierkorb nur in markierter Zeile; entfernt ausschließlich den Auftragseintrag. Weitere Quellen über Plus-Zeile.
-
-Neu 1.3.6: Ordnerauswahl direkt in den Quell- und Zielkarten. Mittlere Auswahlbuttons entfernt, blauer Richtungspfeil mit Copy (nur Anzeige). Kopieren weiterhin über den Startbutton. Bei gewähltem Ziel: Ziel ändern. Ein Ziel wie bisher; Mehrfachziele noch nicht umgesetzt. File Explorer und Kopierkern unverändert.
-
-Neu 1.3.6: kleinere Kopierpfeile, auffällige Auswahlzeilen, Neuer Ordner auf beiden Explorer-Seiten. Vorhandene Ordner werden nicht ersetzt.
-
-Neu 1.3.7: Beide Explorer-Fenster starten im Downloads-Ordner des angemeldeten Benutzers. Ordner zurück verwendet die gleiche Schrift und Akzentfarbe wie Links bzw. Rechts. Kopierkern unverändert.
-
-
-Neu in 1.3.8:
-- Im Bereich FolderCopy startet der mittige Copy-Pfeil jetzt direkt den Kopiervorgang
-- Der separate Startbutton wurde entfernt
-- Im File Explorer wurde der Auswahl-Button fuer alle Eintraege entfernt
-- "Ordner zurück" ist deutlicher hervorgehoben und links/rechts farblich passend gestaltet
-
-Neu in 1.3.9: Anklickbare Spalten Name, Größe und Hinzugefügt am. Unabhängige Sortierung links/rechts, auch in Symbolansicht. Fehlende Werte am Ende; keine rekursive Ordnergrößenberechnung.
-
-
-Neu 1.4.0: Kopierbuttons in den inneren Kopfzeilen, unabhängiger Vor-/Zurück-Verlauf (bis zu 200 Ordner pro Seite), farbige Navigation und separater Pfeil nach oben. Keine mittleren Explorer-Buttons. Klassischer Kopiermodus unverändert.
-
-
-1.4.2 Build-Fix: getrennte @Published-Deklarationen für leftSpace und rightSpace. Keine Funktionsänderung. NSEvent-Sendable-Warnung im Swift-5-Modus bleibt möglich.
-
-Neu 1.4.6: Quick Look mit Pfeiltasten in aktueller Sortierreihenfolge; Papierkorb je ausgewähltem Eintrag; neuer Ordner über Eingabezeile im Explorer (Return/Esc).
-
-Neu 1.4.7: Deutlicher Papierkorb mittig in ausgewählten Listenzeilen; automatische Größenberechnung der ausgewählten Ordner mit kurzer Verzögerung und Abbruch bei Auswahlwechsel; größere Summenanzeige; Hinweiszeile entfernt. Größen sind Momentaufnahmen.
-
-Neu 1.4.8: Umbenennen direkt im Dateinamen per Return/Enter oder Kontextmenü, in Listen- und Symbolansicht. Return bestätigt, Esc bricht ab. Exklusives Umbenennen ohne Überschreiben; Fehler erscheinen im Explorer.
-
-Neu 1.5.0: Testbuild mit gemeinsamem Kopierkern. Bitte docs/archive/NEU-1.5.0.txt lesen.
-
-Testbuild 2: docs/archive/NEU-1.5.0-B2.txt lesen.
-
-Testbuild 3: docs/archive/NEU-1.5.0-B3.txt lesen.
+ACHTUNG: ⌘⌫ kann NAS-Dateien und ganze Ordner ohne Rückfrage endgültig entfernen. Backups behalten.
+Lizenz: LICENSE.md. Datenschutz: PRIVACY.md.

@@ -42,8 +42,8 @@ import QuickLookThumbnailing
         cancel()
         guard enabled, !entry.isDirectory, UTType(filenameExtension: entry.url.pathExtension)?.conforms(to: .image) == true else { return }
         let cache = ThumbnailCache.shared
-        let cacheKey = key as NSString
-        if let cached = cache.images.object(forKey: cacheKey) { image = cached; return }
+        let cacheKey = key
+        if let cached = cache.images.object(forKey: cacheKey as NSString) { image = cached; return }
         // Bound in-flight work. Busy cells show their normal file icon until revisited.
         guard cache.active < 8 else { return }
         let currentTicket = ticket
@@ -53,7 +53,7 @@ import QuickLookThumbnailing
             DispatchQueue.main.async {
                 currentLease.release()
                 guard ticket == currentTicket, let thumbnail = representation?.nsImage else { return }
-                cache.images.setObject(thumbnail, forKey: cacheKey, cost: 128 * 128 * 4)
+                cache.images.setObject(thumbnail, forKey: cacheKey as NSString, cost: 128 * 128 * 4)
                 image = thumbnail; request = nil; lease = nil
             }
         }

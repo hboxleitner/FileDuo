@@ -1,0 +1,26 @@
+CardCopy 7.0 RC1 – Freigabecheck / Release checklist
+
+Basis: vom Anwender praktisch bestätigte Version 6.3. Kopierlogik, UI,
+App-Icon, Speicherkeys und Testfälle bleiben unverändert. Nur Versionsangaben,
+Build-Prüfungen und Begleitdokumente wurden angepasst.
+
+1. ./Freigabe.command ausführen: Selbsttests, Universal-Build, Signaturprüfung,
+   DMG-Prüfung, Architekturprüfung und SHA-256-Datei. Bei Testfehler kein Build.
+2. App aus DMG installieren, Über-Fenster und Protokoll auf 7.0 RC1 prüfen.
+3. Mit Testdaten auf Apple Silicon und Intel, macOS 13/15/26 (soweit unterstützt):
+   [ ] Neue Dateien → I; identische → überspringen; andere Inhalte → II.
+   [ ] Mehrere Quellen, erneuter Durchlauf, nummerierte Konflikte.
+   [ ] _II immer anlegen an/aus; fünf Berichte; einzelne/alle löschen.
+   [ ] Pause, Abbruch, Wiederaufnahme; wenig Platz; abgezogener Datenträger.
+   [ ] APFS und exFAT, große Videos, 3000+ Dateien, Sonderzeichen.
+   [ ] Deutsch/Englisch, Hell/Dunkel, Liquid Glass (SDK 26 und macOS 26).
+   [ ] Profile und Historie von 6.3; Originale und unabhängige Backups behalten.
+4. Vor öffentlichem Download:
+   [ ] Name/Marken und Icon-Rechte abschließend prüfen.
+   [ ] Anbieter, Kontakt, Lizenz, Datenschutz und Website-Angaben freigeben.
+   [ ] Sicherheitsreview und Tests auf weiteren Macs abschließen.
+   [ ] Developer ID und Notarisierung mit eigenem Apple-Konto durchführen.
+   [ ] Finales DMG auf einem anderen Mac prüfen (Gatekeeper, Installation).
+   [ ] Erst dann öffentliche Freigabe und RC-Kennzeichnung entfernen.
+
+No public release yet. macOS build and runtime testing pending.

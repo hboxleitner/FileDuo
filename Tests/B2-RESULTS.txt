@@ -1,0 +1,6 @@
+B2 verification on Linux:
+- Swift frontend syntax parse: all FileDuo and CardCopyKit/host/test sources passed.
+- 27 FileDuo portable tests passed.
+- Bash syntax checks for both build scripts, CardCopy test script and combined launcher passed.
+- CardCopy original source identical except conditional application entry removal; worker, original self-test and icon identical.
+- Native macOS type checking, static library linking, CardCopy self-tests, FileDuo native tests, and DMG verification not run here.

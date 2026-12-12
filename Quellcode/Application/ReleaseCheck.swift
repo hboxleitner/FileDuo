@@ -20,7 +20,7 @@ import AppKit
         session.dataTask(with: req) { data, response, error in
             defer { session.finishTasksAndInvalidate() }
             guard error == nil, (response as? HTTPURLResponse)?.statusCode == 200, let data, data.count < 2_000_000,
-                  let release = try? JSONDecoder().decode(Release.self, from: data), let remote = version(release.tag_name), let local = version("2.0.0") else {
+                  let release = try? JSONDecoder().decode(Release.self, from: data), let remote = version(release.tag_name), let local = version("3.1.0") else {
                 DispatchQueue.main.async { show(L("Keine veröffentlichte stabile Version abrufbar. Repository oder Netzwerk prüfen."), releases: releases) }; return
             }
             let newer = local.lexicographicallyPrecedes(remote)

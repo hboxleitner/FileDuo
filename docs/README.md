@@ -1,2 +1,5 @@
-# Screenshots
-FileDuo 2.0 RC3, original macOS screenshot with anonymized example data.
+# Documentation
+
+- [Architecture](ARCHITECTURE.md)
+- [Anonymized screenshots](screenshots/)
+- [Historical development notes](archive/) — superseded drafts and test-build notes are not current terms or instructions.

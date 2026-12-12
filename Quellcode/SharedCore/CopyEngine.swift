@@ -114,10 +114,13 @@ final class CopyEngine {
         while try autoreleasepool(invoking: { () throws -> Bool in
             try control.check()
             guard let u = en.nextObject() as? URL else { return false }
-            let rel = String(u.path.dropFirst(root.path.count+1)); let v = try values(u)
+            guard let rel = CopyTraversalPath.relativeEntry(u, root: root) else { throw fail("Eintrag außerhalb des Quellordners oder Pfad nicht eindeutig: \(u.path)") }
+            // Preserve the job's source path spelling for selection/mount checks.
+            let source = root.appendingPathComponent(rel)
+            let v = try values(source)
             if excluded(rel) { if v.isDirectory == true { en.skipDescendants() }; return true }
             if v.isSymbolicLink == true { en.skipDescendants() }
-            try body(u,rel,v); return true
+            try body(source,rel,v); return true
         }) {} ; if let e = traversalError { throw e }
     }
     func volume(_ url: URL) throws -> URLResourceValues {
@@ -289,7 +292,7 @@ final class CopyEngine {
         try ensureSafe(temp, root: root)
         if !fm.fileExists(atPath: temp.path) {
             try checkSpace(size)
-            let fd = temp.path.withCString { Darwin.open($0, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, mode_t(0o600)) }; guard fd >= 0 else { throw fail("Temporäre Datei konnte nicht exklusiv erstellt werden: \(temp.path)") }; Darwin.close(fd)
+            let fd = temp.path.withCString { Darwin.open($0, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, mode_t(0o600)) }; guard fd >= 0 else { let code = errno; throw fail("Temporäre Datei konnte nicht exklusiv erstellt werden (errno \(code)): \(temp.path)") }; Darwin.close(fd)
         }
         let tv = try values(temp); guard tv.isRegularFile == true, tv.isSymbolicLink != true else { throw fail("Ungültige temporäre Datei") }
         var offset = Int64(tv.fileSize ?? 0)

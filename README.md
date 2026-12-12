@@ -1,85 +1,67 @@
-# FileDuo 2.0 RC3 – File Management & Transfer
+# FileDuo 3.1 & CardCopy 7.0
 
-[Deutsch](#deutsch) · [English](#english)
+**Native macOS applications · Swift & SwiftUI · Apple Silicon & Intel · macOS 13+**
 
-**Two panels. One workflow.** · Native dual-pane file manager for macOS.
+Konzept & Entwicklung / Designed and developed by **Hermann Boxleitner**, in Zusammenarbeit mit / in collaboration with ChatGPT by OpenAI.
 
-**[DMG herunterladen / Download DMG](https://github.com/hboxleitner/FileDuo/releases/download/v2.0.0-rc3/FileDuo-2.0-RC3-Universal-Testbuild.dmg)** · [SHA-256](https://github.com/hboxleitner/FileDuo/releases/download/v2.0.0-rc3/FileDuo-2.0-RC3-Universal-Testbuild.dmg.sha256) · [Release](https://github.com/hboxleitner/FileDuo/releases/tag/v2.0.0-rc3)
+Kostenlose private und gewerbliche Nutzung / Free for personal and business use. [Freeware-Lizenz / License](LICENSE.md) · [Datenschutz / Privacy](PRIVACY.md)
 
-![FileDuo RC3 – native screenshot, anonymized example data](docs/FileDuo-anonymisiert.png)
+## Downloads
 
-*Originalansicht mit anonymisierten Beispieldaten / Native screenshot with anonymized example data.*
+| Anwendung / Application | Universal DMG | SHA-256 |
+|---|---|---|
+| **FileDuo 3.1** (30100) | [Download](https://github.com/hboxleitner/FileDuo/releases/download/v3.1.0/FileDuo-3.1-Universal-Unnotarized.dmg) | [Prüfsumme / Checksum](https://github.com/hboxleitner/FileDuo/releases/download/v3.1.0/FileDuo-3.1-Universal-Unnotarized.dmg.sha256) |
+| **CardCopy 7.0** (75) | [Download](https://github.com/hboxleitner/FileDuo/releases/download/v3.1.0/CardCopy-7.0-Universal-Unnotarized.dmg) | [Prüfsumme / Checksum](https://github.com/hboxleitner/FileDuo/releases/download/v3.1.0/CardCopy-7.0-Universal-Unnotarized.dmg.sha256) |
 
-**Pre-release / Vorabversion:** ad-hoc signed, not Apple-notarized. Use disposable test data first.
+[Release 3.1.0](https://github.com/hboxleitner/FileDuo/releases/tag/v3.1.0) · [Alle Versionen / All releases](https://github.com/hboxleitner/FileDuo/releases)
 
-Release candidate based on FolderCopy Light 1.8.0 B1 · macOS 13+ · Intel / Apple Silicon.
+**Hinweis / Note:** Die DMGs sind nicht Apple-notarisiert / The DMGs are not Apple-notarized. macOS may display a security warning. Only open a trusted download after verifying its checksum. Do not disable system-wide security protections.
 
-## Projektstruktur / Repository layout
+## FileDuo — File Explorer
 
-- [Quellcode / Source](Quellcode/) · [Tests](Tests/)
-- [Versionshistorie / Changelog](CHANGELOG.md) · [Release notes](RELEASE.md)
-- [Archiv früherer Entwicklungsnotizen / Historical development notes](docs/archive/)
+![FileDuo File Explorer](docs/screenshots/FileDuo-File-Explorer.png)
+
+### File Transfer
+
+![FileDuo File Transfer](docs/screenshots/FileDuo-File-Transfer.png)
+
+### CardCopy integriert / Embedded
+
+![FileDuo CardCopy](docs/screenshots/FileDuo-CardCopy.png)
+
+## CardCopy — eigenständige App / Standalone
+
+![CardCopy](docs/screenshots/CardCopy.png)
+
+[About FileDuo](docs/screenshots/FileDuo-About.png) · [About CardCopy](docs/screenshots/CardCopy-About.png)
+
+Screenshots: Originaloberflächen mit anonymisierten Beispieldaten / Original interfaces with anonymized example data.
 
 ## Deutsch
+FileDuo verbindet File Transfer, den zweispaltigen File Explorer und CardCopy. CardCopy steht zusätzlich als eigenständige App zur Verfügung. Beide verwenden dasselbe CardCopyKit. Grundlage ist die vom Anwender erfolgreich getestete B11; Bedienung und Kopieralgorithmen sind unverändert.
 
-### Installation
-Für die fertige DMG ist kein Xcode erforderlich. DMG öffnen und FileDuo in Programme ziehen. Die Testversion ist nicht Apple-notarisiert; macOS kann sie blockieren. Nur aus vertrauenswürdiger Quelle verwenden und SHA-256 prüfen.
+- Dateiübertragung mit SHA-256-Prüfung, Überschreibschutz und Wiederaufnahme.
+- Schneller Explorer mit Tabs, Favoriten, Mehrfachauswahl und Drag & Drop auf Ordner und freie Verzeichnisflächen.
+- CardCopy mit Profilen, Historie, Berichten und separater Konfliktlogik.
+- Lokale Datenspeicherung; keine zusätzliche Installation für den integrierten CardCopy-Tab.
 
-### Build aus Quellcode
-Vollständiges Xcode installieren und einmal öffnen. Archiv entpacken und `DMG-erstellen.command` ausführen. Die verifizierte Universal-DMG und ihre SHA-256-Datei stehen in `Distribution`. Nur wenn DMG-Erstellung/Prüfung fehlschlägt, bleibt die signierte App zusätzlich als ZIP mit Prüfsumme erhalten. Ohne Developer-ID und Notarisierung ist es eine Testversion. Die bestehende Bundle-ID und Einstellungs-/Wiederaufnahmeverzeichnisse wurden beibehalten; B16 als Rückfallversion sichern.
-
-### File Explorer
-Start standardmäßig im Explorer. Links blau, rechts grün. Standard-Sortierung bei Programmstart: Hinzugefügt am, neueste Einträge oben, unbekannte Daten zuletzt. Fenstertrennung und Spaltenbreiten bleiben veränderbar. Home öffnet Downloads, HDD das Hauptlaufwerk, Laufwerke die eingebundenen Freigaben. Pfad-Copy kopiert den geöffneten Ordner. Neuer Tab und Plus öffnen oder merken einen Ordner; Tabs haben eigenen Navigationsverlauf und können innerhalb einer Seite verschoben werden. Die gespeicherten Tabs bleiben erhalten; aktiver Pfad wird nur mit „Letzte Pfade merken“ wiederhergestellt. Favoriten > Favoriten verwalten: Namen, Gruppen und Reihenfolge ändern, ohne Dateien zu verändern. Augen-Symbol: Vorschau einer ausgewählten Datei. Weitere Optionen: Bildminiaturen, versteckte Dateien, Mitteilungen, Updateprüfung.
-
-Tastatur: ⌘C/⌘V kopieren/einfügen; ⌘⌥V verschiebt nur auf demselben Laufwerk; ⌘D dupliziert; ⌘Z macht unterstützte Umbenennungen/Verschiebungen rückgängig; ⌘⌫ verschiebt in den Papierkorb; ⌘↑ öffnet den übergeordneten Ordner; ⌘R aktualisiert; Return benennt um; Leertaste öffnet/schließt Quick Look; Pfeiltasten blättern; Escape schließt Vorschau. Externes Ziehen einzelner Dateien bleibt unterstützt; interne Mehrfachkopien per Drag & Drop bleiben erhalten. Keine endgültige Löschung als automatischer Papierkorb-Ersatz.
-
-### Kopieren und Aufräumen
-Copy-Button startet den Kopiervorgang. Währenddessen steht Anhalten fest rechts. Nach dem Anhalten Fortsetzen oder Aufräumen wählen. Aufräumen bietet Auftrag behalten oder verwerfen; nur eindeutig nachgewiesene unveränderte Auftragskopien und neue leere Ordner werden entfernt. Nach unterbrochenem Aufräumen muss dieses vor dem Fortsetzen erneut ausgeführt werden. Nicht eindeutig zuordenbare Dateien bleiben erhalten. Vorhandene Dateien werden nicht überschrieben; im Wiederaufnahmemodus werden vorhandene Ziele geprüft und abweichende Dateien als Konflikt behandelt. Neu kopierte Dateien werden mittels SHA-256 geprüft; NAS-Server-Persistenz ist dadurch nicht garantiert.
-
-Im Modus File Transfer können Quellen, Ziel und Filter gewählt und als Profile gespeichert werden. Kopiervorschau liest lediglich Verzeichnisse und schreibt ein lokales Vorschauprotokoll. Warteliste speichert bis zu 50 vorbereitete Aufträge; Laden und Starten erfolgt bewusst manuell, Entfernen löscht nur den Eintrag. Keine automatische Mehrfach-Zielverarbeitung. Kopierhistorie enthält nun auch Explorer-Aufträge. Die Geschwindigkeitsanzeige beschreibt die Schreibphase; Restzeit ist eine Schätzung, nicht die tatsächliche Netzwerkbandbreite oder Garantie.
-
-### NAS
-Freigaben über Laufwerke oder NAS verbinden auswählen; macOS übernimmt SMB-Anmeldung und Schlüsselbund. Tatsächlicher Einhängepfad ist maßgeblich (z. B. `/Volumes/share-1`). Die Lesbarkeitsanzeige ist ein Metadaten-/Zugriffstest, kein vollständiger Datentransfertest. Bei Unterbrechung wird der ursprüngliche Einhängepunkt benötigt. „NAS verbinden …“ im unterbrochenen Auftrag öffnet eine aus der SMB-Identität abgeleitete, von Zugangsdaten bereinigte Adresse oder den manuellen Dialog. Kein automatischer Wechsel auf einen anderen Einhängepunkt.
-
-### Tests
-`Tests/Tests-ausführen.command` startet portable Tests und auf macOS zusätzlich echte Kopierkern-/POSIX-Tests in temporären Testverzeichnissen. `Tests/TESTPLAN.md` enthält manuelle NAS-, GUI- und Aufräumtests. RC2 wurde hier nur auf Linux syntaktisch und hinsichtlich portabler Modelle geprüft. Keine produktiven Daten für erste Tests verwenden. Details/Umfang: `docs/archive/NEU-1.8.0-B1.txt`.
+**Achtung:** ⌘⌫ kann auf NAS-Laufwerken Dateien und ganze Ordner ohne Rückfrage endgültig entfernen, wenn kein unterstützter Papierkorb verfügbar ist. Bei Abbruch kann ein Ordner teilweise gelöscht sein. Unabhängige Backups behalten. Drag & Drop verschiebt nur innerhalb desselben Laufwerks; Ordner benötigen exklusives Umbenennen. ⌥ kopiert. Die Auftragssperre schützt nur kompatible Apps desselben Benutzers auf demselben Mac.
 
 ## English
+FileDuo combines File Transfer, a dual-pane File Explorer and CardCopy. CardCopy is also available as a standalone application, using the same CardCopyKit. Based on user-tested B11; interaction and copy algorithms are unchanged. Features include verified transfers, no-overwrite protection, resume, tabs, favorites, multi-selection, native drag and drop, profiles and reports.
 
-### Installation
-No Xcode is required for the downloadable DMG. Open it and drag FileDuo to Applications. This build is not Apple-notarized; macOS may block it. Verify the SHA-256 checksum and use trusted sources only.
+**Warning:** Command-Backspace on a NAS can permanently remove files and entire folders without confirmation when Trash is unavailable. An interrupted deletion may be partial. Keep independent backups. Automatic cross-volume moves are not supported; Option-drag copies. Folder moves require exclusive rename support. The shared operation lock only covers compatible apps under the same user on the same Mac.
 
-### Build from source
-Install and open full Xcode, extract this package and run `DMG-erstellen.command`. The verified universal DMG and SHA-256 checksum appear in `Distribution`. A signed rescue app ZIP remains only if the final DMG process fails. This is a test build, not a notarized production release. The bundle identifier and existing settings/recovery locations are retained; keep B16 as a fallback.
+## Installation & Build / Erstellung
 
-### Explorer
-The app starts in Explorer. Blue left pane, green right pane. Startup ordering is Date Added descending, newest files and folders first, unknown dates last. Home opens Downloads; HDD opens the main volume; Drives lists mounted volumes. Copy beside the path copies the current directory path. Tabs have stable identities, separate navigation histories and persistent storage; reorder them within one pane. The last active directory is restored only if Remember Last Paths is enabled. Favorites can be named, grouped, reordered or removed without changing actual files. The eye button toggles an inline Quick Look preview for one selected file. Optional image thumbnails and copy notifications are in the options menu.
+DMG öffnen, die jeweilige App nach Programme ziehen. Vor dem Austausch laufende Aufträge beenden und die vorherigen Apps schließen. / Open the DMG and drag the app into Applications. Stop active jobs and quit older versions before replacing them.
 
-Keyboard: Cmd+C/V copies/pastes, Cmd+Option+V moves within the same volume only, Cmd+D duplicates, Cmd+Z undoes supported moves/renames, Cmd+Backspace moves selected items to Trash, Cmd+Up opens the parent and selects the former child, Cmd+R refreshes, Return renames, Space toggles Quick Look, arrows navigate the preview, Escape closes it. External single-file dragging and internal multi-selection copying remain supported. There is no automatic permanent-delete fallback.
+To build from source on a Mac with full Xcode, run `./DMG-erstellen.command`. Both native test suites must pass. The command creates exactly two Universal DMGs plus SHA-256 checksums in a fresh `Distribution/Build-…/` folder. No suite DMG. By default, builds are ad-hoc signed and not notarized.
 
-### Copying, recovery and cleanup
-The copy button starts the operation. Stop is fixed at the right edge; after the worker stops, Resume and Cleanup are available. Cleanup can retain or discard the saved job. Only provably owned, unchanged output files and newly created empty directories may be removed. An interrupted cleanup is persisted and must be completed before resuming the job. Existing and ambiguous files are retained. The SHA-256 content check and exclusive destination creation remain active; this is not a guarantee of physical persistence on a NAS.
+Verify the downloaded DMG alongside its `.sha256` file with `shasum -a 256 -c <filename>.sha256` in Terminal (replace `<filename>` with the DMG filename).
 
-File Transfer offers a read-only forecast, saved profiles, and a persistent manual waiting list (up to 50). Loading and starting are explicit actions; removing a waiting item does not affect the filesystem. The shared history records classic and Explorer copy attempts. Processed data includes skipped and staged bytes; newly copied data is counted separately after successful publication. Write-phase rate and file-count-based ETA are estimates.
+## Development / Entwicklung
 
-### Network drives
-Use the mounted share's actual path, not just its server name. SMB login is handled by macOS, with optional Keychain credentials. A stopped NAS job offers an explicit reconnect action; the original mount identity/path is required. No credentials are embedded in reconnect URLs. A per-worker publication-method hint avoids repeatedly testing unsupported SMB calls. All methods remain exclusive; failures other than explicitly unsupported operations do not enable a weaker fallback.
+FileDuo 3.1 is based on user-tested B11. CardCopy 7.0 is shared through CardCopyKit. [Changelog](CHANGELOG.md) · [Architecture](docs/ARCHITECTURE.md) · [Release notes](RELEASE.md) · [Historical notes](docs/archive/)
 
-### Testing and release
-Run `Tests/Tests-ausführen.command`; macOS also runs native engine and POSIX tests using disposable temporary directories. See `Tests/TESTPLAN.md` for real NAS disconnects, cleanup, timestamps and UI checks. Linux validation covers syntax and 27 portable Swift tests, not the native app or real SMB. `docs/archive/NEU-1.8.0-B1.txt` lists implemented features and known limitations. `RELEASE.md` documents the publication steps. The optional update checker requires a public GitHub owner/repository and an explicit Check action; it has no default endpoint and does not install updates.
-
-## Namenswechsel / Rename
-FileDuo 2.0 RC3 basiert auf FolderPilot 2.0 RC2 (Sprachumschaltung) und FolderCopy Light 1.8.0 B1. Bundle-ID, interne Einstellungsnamen, Application-Support-Pfade und temporäre Kopiernamen bleiben absichtlich gleich. Nicht beide Apps gleichzeitig verwenden, da sie dieselben Auftragsdaten nutzen. Vor dem Wechsel aktive Aufträge beenden und die vorherige App sichern. Die 1.8.0-Funktionsgrenzen gelten weiterhin.
-
-FileDuo 2.0 RC3 is the renamed FolderPilot 2.0 RC2, based on FolderCopy Light 1.8.0 B1. The bundle identifier, preferences, recovery directory and temporary file naming remain unchanged intentionally. Do not run both versions concurrently. Stop active jobs before upgrading and keep the previous app as a fallback.
-
-## Sprache / Language (RC2)
-
-**DE / EN** in der Kopfzeile neben der Darstellung wechselt die Anzeigesprache ohne Neustart. Die Auswahl wird gespeichert; Deutsch bleibt die Vorgabe. Beide Betriebsarten, Werkzeugleisten, Menüs, Spaltenbeschriftungen, app-eigene Dialoge, Tooltips und viele laufende Status-/Fehlermeldungen nutzen dieselbe Sprachwahl. Dateinamen, Pfade, interne Auftragswerte und Sicherheitsnachweise bleiben unverändert. Technische Rohprotokolle, einzelne Detaildiagnosen sowie systemeigene Finder-, SMB- und Quick-Look-Dialoge können weiterhin der ursprünglichen bzw. macOS-Sprache folgen. Datums- und Größenformatierung folgt weiterhin den Systemeinstellungen.
-
-Use **DE / EN** beside Appearance to switch the interface language without restarting. The selection is saved; German is the default. Both modes, toolbars, menus, column labels, app-owned dialogs, tooltips and many live status/error messages use the same setting. Paths, filenames, stored job values and safety records are unchanged. Raw diagnostic logs, individual detailed error messages and macOS-owned Finder, SMB and Quick Look UI may remain in their original or system language. Dates and size formatting still follow system settings.
-
-RC2: `docs/archive/NEU-2.0-RC2.txt` documents the update. The existing copy engine and application icon are byte-for-byte unchanged. 27 portable Swift tests passed; RC3 was subsequently built successfully as a universal macOS binary and the DMG was verified; comprehensive GUI and NAS regression tests remain outstanding.
-
-## Lizenz / License
-Keine Open-Source-Lizenz festgelegt. Die Veröffentlichung des Quellcodes erteilt keine pauschale Nutzungslizenz. / No open-source license has been selected; public source availability does not grant a general license.
+© 2026 Hermann Boxleitner. Publicly viewable source; not an open-source license. See [LICENSE.md](LICENSE.md).

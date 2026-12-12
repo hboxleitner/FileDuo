@@ -7,6 +7,7 @@ struct ExplorerEntry: Identifiable, Hashable, Sendable {
     let size: Int64?
     let modified: Date?
     let added: Date?
+    var remote: Bool = false
     var addedText: String { added?.formatted(date: .numeric, time: .shortened) ?? "—" }
     var name: String { url.lastPathComponent }
     var typeText: String { isDirectory ? "Ordner" : (url.pathExtension.isEmpty ? "Datei" : url.pathExtension.uppercased()) }

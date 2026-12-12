@@ -1,0 +1,10 @@
+# B8 native regression test plan (not executed here)
+
+Use disposable files and a disposable SMB test folder only. Keep backups. Do not run older builds concurrently.
+
+1. Run `./DMG-erstellen.command`; confirm both native self-test suites pass, exactly two DMGs and two matching SHA-256 files, Intel/arm64 binaries, existing icons, and successful launch of both apps.
+2. Local SSD: test Cmd+Backspace with files, directories, multiple selection, filtered selection, both panes and both layouts; verify actual Trash contents. Text editing, inline rename, Quick Look, held key, no selection and active jobs must not trash files.
+3. QNAP/Synology: try a single disposable file, then a group. Inspect `Protokoll` (NSError domain/code and underlying error); check actual `@Recycle`/`#recycle`, not just whether source disappears. Test same-name conflict, protected recycle directory, no access, disconnected mount and no recycle directory. No source should be removed on I/O failure or cancel. For confirmed SMB server deletion, test only a disposable regular file; verify Cancel default and server-side recovery separately. Direct deletion can be irreversible. Directory fallback must not recursively remove contents.
+4. Local same-volume: drag one file, multiple selected visible files and a folder onto a folder row in list and grid, within each pane and across panes. Destination highlights; inspect files and verify Cmd+Z when identity supports undo. Test existing filename, drop on itself/descendant, symlink, nested selections and stale mounts; no overwrite. A partial batch must report the moved count.
+5. NAS same-share: repeat with disposable files. If exclusive rename fails, source must remain. Option-drag onto a folder across volumes must invoke verified copy only, preserve source and report conflicts. Plain cross-volume folder drop must refuse. Pane-background drop across panes retains copy behavior. Test interrupted Option-copy, resume, cleanup and concurrent-job lock.
+6. Regression: existing File Transfer and both CardCopy modes, NAS B5 fix, tab switching and progress. Native behavior is not established by portable policy tests.

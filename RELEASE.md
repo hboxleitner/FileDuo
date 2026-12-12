@@ -1,14 +1,17 @@
-# GitHub release preparation (RC3)
+# FileDuo 3.1 / CardCopy 7.0
 
-1. Run `Tests/Tests-ausführen.command` on macOS and complete `Tests/TESTPLAN.md` on disposable local, QNAP and Synology data. Retain the last known working 1.8.0 B1 and B16 builds.
-2. Build the universal DMG. Verify both architectures, code signature, actual DMG payload and SHA-256. If a Developer ID and notary profile are available, use the existing `SIGN_IDENTITY` and `NOTARY_PROFILE` settings and verify the resulting image. Otherwise clearly label the binary an unnotarized test build.
-3. Create a repository chosen by its owner. Commit source, build script, tests, README and version history. Do not commit `Distribution`, local profiles, recovery journals, credentials, signing certificates or test NAS paths. Select a license explicitly before public release; this package does not assume one.
-4. Capture actual native screenshots with disposable sample paths after successful GUI testing. Do not use mock-ups as evidence of tested functionality.
-5. Create a prerelease tag `v2.0.0-rc3` for the tested RC3 build; attach the verified DMG and `.sha256` file. Do not label RC3 a stable final release. A final version may use `v2.0.0` only after release criteria are met.
-6. To use the manual app update checker, enter the public `owner/repo` in its dialog. It checks the latest stable GitHub release only, not prereleases. No default repository is configured.
+FileDuo 3.1 (build 30100) and CardCopy 7.0 (build 75), based on user-tested B11. Two independent Universal DMGs, macOS 13+; both share the same CardCopyKit code. Original Mac-built DMGs are distributed unchanged, with individual SHA-256 checksums. Not Apple-notarized.
 
-No GitHub repository, license, public release, credentials, signing account or actual DMG was created in this environment.
+## Highlights
+- Three workspaces: File Transfer, fast dual-pane File Explorer and integrated CardCopy.
+- Native drag and drop onto subfolders and free directory areas; improved selection performance and fixed equal pane widths.
+- NAS-aware verified copying, no-overwrite rules, resume and shared operation coordination.
+- Standalone CardCopy: profiles, reports, history, SHA-256 and separate conflict destination.
+- About panels credit Hermann Boxleitner and ChatGPT by OpenAI and link to GitHub.
 
-Before public release, check the FileDuo name for conflicts and confirm licensing. The legacy bundle identifier is retained for compatibility; any future change requires a tested migration.
+## Important safety notes / Sicherheit
+- Command-Backspace on a NAS can permanently delete entire folders and files without confirmation when Trash is unavailable. Keep independent backups. / ⌘⌫ kann auf NAS-Laufwerken ganze Ordner und Dateien ohne Rückfrage endgültig löschen. Backups behalten.
+- No automatic cross-volume moves. Option-drag copies; folder moves require exclusive rename support. Shared locking only covers compatible apps for the same user on the same Mac.
+- User confirmed successful builds and tested B11 behavior. Full compatibility matrix, independent security audit and notarization are not established. Verify downloaded checksums and test with disposable data.
 
-RC3 release gate: verify switching DE/EN in both modes, persistence after relaunch, tooltip text, cleanup and rename dialogs, and layout at minimum window width. Check screenshots in both languages before publication.
+[Freeware license](LICENSE.md) · [Privacy](PRIVACY.md)

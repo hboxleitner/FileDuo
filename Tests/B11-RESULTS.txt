@@ -1,0 +1,185 @@
+PASS: New job begins with exclusive rename
+PASS: Only explicit unsupported rename advances to hardlink
+PASS: Duplicate failure does not bypass hardlink
+PASS: Unsupported hardlink advances to exclusive creation
+PASS: No unsafe fourth publication method
+PASS: Reconnect/new worker resets cache
+PASS: SMB URL drops credentials
+PASS: SMB URL preserves escaped share name
+PASS: Local volumes are not SMB addresses
+PASS: No ambiguous server-only reconnect URL
+PASS: Legacy path tabs migrate
+PASS: Stable tab identities and independent history round trip
+PASS: Invalid stored history is reset safely
+PASS: Default date added descending, unknown last, folders mixed
+PASS: Ascending also keeps unknown dates last
+PASS: Indexed row collection preserves identities without extra tuple array
+PASS: English toolbar label
+PASS: German toolbar label
+PASS: English tooltip
+PASS: English safety dialog
+PASS: Paths stay unchanged
+PASS: Diagnostic prefix preserves path
+PASS: Copy summary translation
+PASS: Space summary translation
+PASS: Search summary translation
+PASS: Folder size summary translation
+PASS: Unknown system diagnostics stay verbatim
+PASS: CardCopy host detection uses exact bundle identifier
+PASS: Standalone CardCopy retains original storage
+PASS: Embedded CardCopy uses separate storage and namespaced keys
+PASS: Embedded CardCopy defaults to German
+PASS: Embedded CardCopy follows FileDuo language
+PASS: Standalone CardCopy continues following system language
+PASS: B4 navigation stays enabled: active-state mask 0
+PASS: B4 new-work policy: active-state mask 0
+PASS: B4 navigation stays enabled: active-state mask 1
+PASS: B4 new-work policy: active-state mask 1
+PASS: B4 navigation stays enabled: active-state mask 2
+PASS: B4 new-work policy: active-state mask 2
+PASS: B4 navigation stays enabled: active-state mask 3
+PASS: B4 new-work policy: active-state mask 3
+PASS: B4 navigation stays enabled: active-state mask 4
+PASS: B4 new-work policy: active-state mask 4
+PASS: B4 navigation stays enabled: active-state mask 5
+PASS: B4 new-work policy: active-state mask 5
+PASS: B4 navigation stays enabled: active-state mask 6
+PASS: B4 new-work policy: active-state mask 6
+PASS: B4 navigation stays enabled: active-state mask 7
+PASS: B4 new-work policy: active-state mask 7
+PASS: B4 navigation stays enabled: active-state mask 8
+PASS: B4 new-work policy: active-state mask 8
+PASS: B4 navigation stays enabled: active-state mask 9
+PASS: B4 new-work policy: active-state mask 9
+PASS: B4 navigation stays enabled: active-state mask 10
+PASS: B4 new-work policy: active-state mask 10
+PASS: B4 navigation stays enabled: active-state mask 11
+PASS: B4 new-work policy: active-state mask 11
+PASS: B4 navigation stays enabled: active-state mask 12
+PASS: B4 new-work policy: active-state mask 12
+PASS: B4 navigation stays enabled: active-state mask 13
+PASS: B4 new-work policy: active-state mask 13
+PASS: B4 navigation stays enabled: active-state mask 14
+PASS: B4 new-work policy: active-state mask 14
+PASS: B4 navigation stays enabled: active-state mask 15
+PASS: B4 new-work policy: active-state mask 15
+PASS: Operation lease can be acquired
+PASS: Independent descriptor cannot acquire a held lease
+PASS: Lease released after owner lifetime ends
+PASS: Independent process acquired shared lease
+PASS: Second process is excluded while lease is held
+PASS: OS releases lock when owner process terminates
+PASS: Symlink lock is rejected
+PASS: Rejected symlink does not change unrelated file
+PASS: Command physical Backspace recognized
+PASS: Command DEL character recognized
+PASS: Command BS character recognized
+PASS: Plain or modified Backspace rejected
+PASS: Forward delete rejected
+PASS: Command Tab untouched
+PASS: Trash safety gate mask 0
+PASS: Trash safety gate mask 1
+PASS: Trash safety gate mask 2
+PASS: Trash safety gate mask 3
+PASS: Trash safety gate mask 4
+PASS: Trash safety gate mask 5
+PASS: Trash safety gate mask 6
+PASS: Trash safety gate mask 7
+PASS: Trash safety gate mask 8
+PASS: Trash safety gate mask 9
+PASS: Trash safety gate mask 10
+PASS: Trash safety gate mask 11
+PASS: Trash safety gate mask 12
+PASS: Trash safety gate mask 13
+PASS: Trash safety gate mask 14
+PASS: Trash safety gate mask 15
+PASS: Trash safety gate mask 16
+PASS: Trash safety gate mask 17
+PASS: Trash safety gate mask 18
+PASS: Trash safety gate mask 19
+PASS: Trash safety gate mask 20
+PASS: Trash safety gate mask 21
+PASS: Trash safety gate mask 22
+PASS: Trash safety gate mask 23
+PASS: Trash safety gate mask 24
+PASS: Trash safety gate mask 25
+PASS: Trash safety gate mask 26
+PASS: Trash safety gate mask 27
+PASS: Trash safety gate mask 28
+PASS: Trash safety gate mask 29
+PASS: Trash safety gate mask 30
+PASS: Trash safety gate mask 31
+PASS: NAS unsupported operation eligible
+PASS: Cocoa unsupported feature eligible
+PASS: Nested unsupported operation eligible
+PASS: Permission denial is not eligible
+PASS: I/O failure is not eligible
+PASS: Missing file is not eligible
+PASS: Conflict is not eligible
+PASS: QNAP recycle descendants protected
+PASS: Synology recycle root protected
+PASS: Sibling folder is not recycle directory
+PASS: Multiple siblings may be dropped onto folder
+PASS: Self drop rejected
+PASS: Descendant drop rejected
+PASS: Overlapping source entries rejected
+PASS: Duplicate source entries rejected
+PASS: Empty drag rejected
+PASS: Nested relative path preserves all components
+PASS: Sibling prefix rejected
+PASS: Traversal rejected
+PASS: Root itself rejected
+PASS: Physical enumeration under aliased root
+PASS: Aliased enumeration under physical root
+PASS: Leaf symlink not resolved
+PASS: Unrelated physical entry rejected
+PASS: Remote icon metadata is part of row identity
+PASS: New directory read is live
+PASS: Superseded directory read is cancelled
+PASS: Unwatched/NAS panes refresh twice per minute
+PASS: Local watched pane retains minute fallback
+PASS: Hidden explorer does not poll directories
+PASS: Inactive app does not poll directories
+PASS: Busy explorer does not poll directories
+PASS: Drive enumeration once per minute
+PASS: Exact QNAP no-Trash error may be cached
+PASS: Generic unsupported item error not cached volume-wide
+PASS: 10,000 sibling drop paths accepted without pairwise comparison
+MEASURE: 10,000-path pure drop policy 0.130 s (not an SMB benchmark)
+PASS: Selected ancestor rejects large overlapping drop
+PASS: Changed top-level entry refuses recursive removal
+PASS: Traversal name refused
+PASS: Changed parent refuses recursive removal
+PASS: Selected nonempty folder removed by descriptor-relative traversal
+PASS: Symlink target outside selected folder preserved
+PASS: Selected regular file removed
+PASS: B10 single mouse selection records exact anchor and lead
+PASS: B10 Shift-click range ends on clicked row
+PASS: B10 repeated Shift-click shrinks range at original anchor
+PASS: B10 upward Shift-click uses visible order
+PASS: B10 Command-click adds one row without losing previous selection
+PASS: B10 Command-click removes selected row and stale anchor
+PASS: B10 Command-Shift-click retains unrelated selections
+PASS: B10 stale anchor is ignored safely
+PASS: B10 plain click replaces old range
+PASS: B10 keyboard follows range lead instead of jumping to anchor
+PASS: B10 keyboard movement is bounded
+PASS: B10 empty list has no keyboard selection
+PASS: B10 keyboard selects first entry from empty selection
+PASS: B10 indexed selection preserves directory entry order and ignores missing paths
+PASS: B10 empty indexed selection
+PASS: B10 sparse selection remains correct in 30,000-entry directory
+MEASURE: 1,000 indexed 2-row lookups in 30,000 entries 0.003 s (not a GUI/SMB benchmark)
+PASS: B11 loaded pane is a valid destination
+PASS: B11 direct child remains a valid destination
+PASS: B11 stale nested destination rejected
+PASS: B11 unrelated destination rejected
+PASS: B11 open directory accepts multiple sibling sources
+PASS: B11 dropping into original directory rejected
+PASS: B11 descendant rejected
+PASS: B11 empty pane fills viewport
+PASS: B11 list blank area fills viewport
+PASS: B11 long list has bounded footer
+PASS: B11 grid footer accounts for rows and spacing
+181 portable tests passed.
+Native AppKit/Darwin/CryptoKit tests require macOS; not run.

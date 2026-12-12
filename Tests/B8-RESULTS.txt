@@ -1,0 +1,130 @@
+PASS: New job begins with exclusive rename
+PASS: Only explicit unsupported rename advances to hardlink
+PASS: Duplicate failure does not bypass hardlink
+PASS: Unsupported hardlink advances to exclusive creation
+PASS: No unsafe fourth publication method
+PASS: Reconnect/new worker resets cache
+PASS: SMB URL drops credentials
+PASS: SMB URL preserves escaped share name
+PASS: Local volumes are not SMB addresses
+PASS: No ambiguous server-only reconnect URL
+PASS: Legacy path tabs migrate
+PASS: Stable tab identities and independent history round trip
+PASS: Invalid stored history is reset safely
+PASS: Default date added descending, unknown last, folders mixed
+PASS: Ascending also keeps unknown dates last
+PASS: Indexed row collection preserves identities without extra tuple array
+PASS: English toolbar label
+PASS: German toolbar label
+PASS: English tooltip
+PASS: English safety dialog
+PASS: Paths stay unchanged
+PASS: Diagnostic prefix preserves path
+PASS: Copy summary translation
+PASS: Space summary translation
+PASS: Search summary translation
+PASS: Folder size summary translation
+PASS: Unknown system diagnostics stay verbatim
+PASS: CardCopy host detection uses exact bundle identifier
+PASS: Standalone CardCopy retains original storage
+PASS: Embedded CardCopy uses separate storage and namespaced keys
+PASS: Embedded CardCopy defaults to German
+PASS: Embedded CardCopy follows FileDuo language
+PASS: Standalone CardCopy continues following system language
+PASS: B4 navigation stays enabled: active-state mask 0
+PASS: B4 new-work policy: active-state mask 0
+PASS: B4 navigation stays enabled: active-state mask 1
+PASS: B4 new-work policy: active-state mask 1
+PASS: B4 navigation stays enabled: active-state mask 2
+PASS: B4 new-work policy: active-state mask 2
+PASS: B4 navigation stays enabled: active-state mask 3
+PASS: B4 new-work policy: active-state mask 3
+PASS: B4 navigation stays enabled: active-state mask 4
+PASS: B4 new-work policy: active-state mask 4
+PASS: B4 navigation stays enabled: active-state mask 5
+PASS: B4 new-work policy: active-state mask 5
+PASS: B4 navigation stays enabled: active-state mask 6
+PASS: B4 new-work policy: active-state mask 6
+PASS: B4 navigation stays enabled: active-state mask 7
+PASS: B4 new-work policy: active-state mask 7
+PASS: B4 navigation stays enabled: active-state mask 8
+PASS: B4 new-work policy: active-state mask 8
+PASS: B4 navigation stays enabled: active-state mask 9
+PASS: B4 new-work policy: active-state mask 9
+PASS: B4 navigation stays enabled: active-state mask 10
+PASS: B4 new-work policy: active-state mask 10
+PASS: B4 navigation stays enabled: active-state mask 11
+PASS: B4 new-work policy: active-state mask 11
+PASS: B4 navigation stays enabled: active-state mask 12
+PASS: B4 new-work policy: active-state mask 12
+PASS: B4 navigation stays enabled: active-state mask 13
+PASS: B4 new-work policy: active-state mask 13
+PASS: B4 navigation stays enabled: active-state mask 14
+PASS: B4 new-work policy: active-state mask 14
+PASS: B4 navigation stays enabled: active-state mask 15
+PASS: B4 new-work policy: active-state mask 15
+PASS: Operation lease can be acquired
+PASS: Independent descriptor cannot acquire a held lease
+PASS: Lease released after owner lifetime ends
+PASS: Independent process acquired shared lease
+PASS: Second process is excluded while lease is held
+PASS: OS releases lock when owner process terminates
+PASS: Symlink lock is rejected
+PASS: Rejected symlink does not change unrelated file
+PASS: Command physical Backspace recognized
+PASS: Command DEL character recognized
+PASS: Command BS character recognized
+PASS: Plain or modified Backspace rejected
+PASS: Forward delete rejected
+PASS: Command Tab untouched
+PASS: Trash safety gate mask 0
+PASS: Trash safety gate mask 1
+PASS: Trash safety gate mask 2
+PASS: Trash safety gate mask 3
+PASS: Trash safety gate mask 4
+PASS: Trash safety gate mask 5
+PASS: Trash safety gate mask 6
+PASS: Trash safety gate mask 7
+PASS: Trash safety gate mask 8
+PASS: Trash safety gate mask 9
+PASS: Trash safety gate mask 10
+PASS: Trash safety gate mask 11
+PASS: Trash safety gate mask 12
+PASS: Trash safety gate mask 13
+PASS: Trash safety gate mask 14
+PASS: Trash safety gate mask 15
+PASS: Trash safety gate mask 16
+PASS: Trash safety gate mask 17
+PASS: Trash safety gate mask 18
+PASS: Trash safety gate mask 19
+PASS: Trash safety gate mask 20
+PASS: Trash safety gate mask 21
+PASS: Trash safety gate mask 22
+PASS: Trash safety gate mask 23
+PASS: Trash safety gate mask 24
+PASS: Trash safety gate mask 25
+PASS: Trash safety gate mask 26
+PASS: Trash safety gate mask 27
+PASS: Trash safety gate mask 28
+PASS: Trash safety gate mask 29
+PASS: Trash safety gate mask 30
+PASS: Trash safety gate mask 31
+PASS: NAS unsupported operation eligible
+PASS: Cocoa unsupported feature eligible
+PASS: Nested unsupported operation eligible
+PASS: Permission denial is not eligible
+PASS: I/O failure is not eligible
+PASS: Missing file is not eligible
+PASS: Conflict is not eligible
+PASS: QNAP recycle descendants protected
+PASS: Synology recycle root protected
+PASS: Sibling folder is not recycle directory
+PASS: Multiple siblings may be dropped onto folder
+PASS: Self drop rejected
+PASS: Descendant drop rejected
+PASS: Overlapping source entries rejected
+PASS: Duplicate source entries rejected
+PASS: Empty drag rejected
+127 portable tests passed.
+Native AppKit/Darwin/CryptoKit tests require macOS; not run.
+Swift frontend parse: passed. Bash syntax: passed. Protected byte-identical files: 14. Plist build: 30008. Native tests not run.

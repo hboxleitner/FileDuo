@@ -6,3 +6,5 @@ Distribution/
 *.p12
 *.mobileprovision
 .env
+
+CardCopy/Ausgabe/

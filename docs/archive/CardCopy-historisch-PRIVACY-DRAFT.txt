@@ -1,0 +1,13 @@
+CardCopy 7.0 RC1 – Datenschutzhinweise / Privacy notice (draft)
+Die App arbeitet lokal. Der vorliegende Quellcode enthält keine Telemetrie, Werbung oder Netzwerkübertragung. Ausgewählte Pfade werden in macOS-Einstellungen gespeichert. Unter ~/Library/Application Support/CardCopy liegen Protokolle und Wiederaufnahmedaten mit Dateinamen, Pfaden und Prüfsummen. Diese können personenbezogene Angaben enthalten. Bei geschlossener App können diese lokalen Daten manuell entfernt werden; dabei geht die Wiederaufnahme verloren. Kopierte Dateien bleiben bestehen. Die App fordert keine automatische Auswerfung oder Löschung der Quelle an. Apple-Entwicklerwerkzeuge und optionale Notarisierung können Netzwerkzugriff benötigen.
+
+The app processes files locally. The supplied source has no telemetry, ads or network transfer. Selected paths are stored in macOS preferences. Logs and resume records under ~/Library/Application Support/CardCopy contain filenames, paths and hashes. Delete these local records only when the app is closed; resuming will no longer be possible. Copied files remain. Apple development tools and optional notarization may require network access.
+
+Vor Veröffentlichung: tatsächlichen Anbieter, Kontakt, gegebenenfalls Impressum und Datenschutzhinweise der Downloadwebsite ergänzen. / Before publication: add actual provider, contact and website-specific legal/privacy notices.
+
+7.0: Kopierprofile und die letzten fünf Historieneinträge werden lokal in den
+App-Einstellungen gespeichert. CSV-Berichte und SHA256-index.json enthalten
+Dateipfade, Prüfsummen bzw. Protokollinformationen. Keine Netzwerkübertragung.
+7.0: Copy profiles and the last five history entries are stored in local preferences.
+CSV reports and the SHA-256 index contain paths, hashes or log information.
+Notification permission is optional; no network transmission is implemented.

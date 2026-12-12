@@ -3,7 +3,14 @@ import Darwin
 import CryptoKit
 
 @main struct NativeSafetyTests {
-    static func main() throws {
+    static func main() {
+        do { try runTests() }
+        catch {
+            FileHandle.standardError.write(Data(("Native Sicherheitstests fehlgeschlagen: " + error.localizedDescription + "\n").utf8))
+            exit(1)
+        }
+    }
+    static func runTests() throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent("FolderCopy-test-" + UUID().uuidString)
         try fm.createDirectory(at: root, withIntermediateDirectories: false)
@@ -28,7 +35,11 @@ import CryptoKit
         let destRoot = output.appendingPathComponent("Input"); try fm.createDirectory(at: destRoot, withIntermediateDirectories: false)
         let dstExisting = destRoot.appendingPathComponent("existing.txt"), dstNew = destRoot.appendingPathComponent("new.txt")
         try sentinel.write(to: dstExisting)
-        let j = try job(input, output); let e = engine(j); _ = try e.run()
+        let j = try job(input, output); let e = engine(j)
+        var observed = Set<String>()
+        try e.walk(input) { _, relative, _ in observed.insert(relative) }
+        try require(observed == Set(["new.txt", "existing.txt"]), "Directory enumeration yields exact relative file names")
+        _ = try e.run()
         try require(try SHA256.hash(data: bytes(srcNew)) == SHA256.hash(data: bytes(dstNew)), "Real shared copy engine: copied file SHA-256 matches")
         try require(try bytes(dstExisting) == sentinel, "Existing mismatched target is not overwritten")
         try require(try bytes(srcNew) == original, "Source unchanged")
@@ -61,6 +72,38 @@ import CryptoKit
         try require(fd < 0 && (try bytes(to)) == sentinel, "Exclusive creation primitive preserves existing file")
         let nonempty = try dir("Nonempty"); try sentinel.write(to: nonempty.appendingPathComponent("keep"))
         try require(nonempty.path.withCString { Darwin.rmdir($0) } != 0 && fm.fileExists(atPath: nonempty.appendingPathComponent("keep").path), "rmdir primitive preserves nonempty directory")
+        let nestedInput = try dir("NestedInput"), nestedOutput = try dir("NestedOutput")
+        let child = nestedInput.appendingPathComponent("a/b")
+        try fm.createDirectory(at: child, withIntermediateDirectories: true)
+        try original.write(to: child.appendingPathComponent("nested.txt"))
+        _ = try engine(job(nestedInput, nestedOutput)).run()
+        let nestedResult = nestedOutput.appendingPathComponent("NestedInput/a/b/nested.txt")
+        try require(try bytes(nestedResult) == original, "Nested directory copied to exact intended destination")
+        let moveInput = try dir("MoveInput"), moveTarget = try dir("MoveTarget")
+        let moveSource = moveInput.appendingPathComponent("move.txt"), moveDestination = moveTarget.appendingPathComponent("move.txt")
+        try original.write(to: moveSource)
+        try fm.setAttributes([.modificationDate: timestamp], ofItemAtPath: moveSource.path)
+        guard let moveMount = mountIdentity(moveInput.path), let sourceID = copyIdentity(moveSource.path), let targetID = copyIdentity(moveTarget.path) else { throw CopyFailure(detail: "Move fixture identity missing") }
+        // Conflict test of the actual regular-file fallback: source and sentinel must remain intact.
+        try sentinel.write(to: moveDestination)
+        var moveConflict = false
+        do { _ = try ExplorerMoveWorker.verifiedFileMove(moveSource, moveDestination, mount: moveMount, sourceID: sourceID, targetID: targetID) } catch { moveConflict = true }
+        try require(moveConflict && (try bytes(moveSource)) == original && (try bytes(moveDestination)) == sentinel, "Verified move refuses existing destination without touching either file")
+        try fm.removeItem(at: moveDestination)
+        let receipt = try ExplorerMoveWorker.verifiedFileMove(moveSource, moveDestination, mount: moveMount, sourceID: sourceID, targetID: targetID)
+        try require(!fm.fileExists(atPath: moveSource.path) && (try bytes(moveDestination)) == original, "Verified file fallback removes source only after a successful copy")
+        try require(sameCopyIdentity(receipt, copyIdentity(moveDestination.path)), "Move receipt matches destination identity")
+        try require(!fm.fileExists(atPath: directCopyMarker(moveDestination).path), "Completed move retires pending marker")
+        let folderToMove = moveInput.appendingPathComponent("folder")
+        try fm.createDirectory(at: folderToMove, withIntermediateDirectories: false)
+        try sentinel.write(to: folderToMove.appendingPathComponent("keep.txt"))
+        guard let folderID = copyIdentity(folderToMove.path) else { throw CopyFailure(detail: "Folder identity missing") }
+        let folderDestination = moveTarget.appendingPathComponent("folder")
+        var refusedFolderFallback = false
+        do { _ = try ExplorerMoveWorker.verifiedFileMove(folderToMove, folderDestination, mount: moveMount, sourceID: folderID, targetID: targetID) } catch { refusedFolderFallback = true }
+        try require(refusedFolderFallback && fm.fileExists(atPath: folderToMove.appendingPathComponent("keep.txt").path) && !fm.fileExists(atPath: folderDestination.path), "Verified fallback refuses directories without deleting them")
+        _ = try ExplorerMoveWorker.move(folderToMove, folderDestination, mount: moveMount, sourceID: folderID, targetID: targetID)
+        try require(!fm.fileExists(atPath: folderToMove.path) && (try bytes(folderDestination.appendingPathComponent("keep.txt"))) == sentinel, "Native exclusive folder move succeeds")
         print("Native engine and primitive tests finished. Actual NAS and GUI cleanup still require manual tests.")
     }
 }

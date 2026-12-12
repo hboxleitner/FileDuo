@@ -1,3 +1,4 @@
+import CardCopyKit
 import SwiftUI
 import QuickLook
 import Quartz
@@ -26,6 +27,12 @@ struct ExplorerResizeHandle: View {
 }
 
 @MainActor final class ExplorerStore: ObservableObject {
+    var canStartMutation: () -> Bool = { false }
+    private func acquireMutation() -> SuiteOperationLease? {
+        guard canStartMutation() else { status = EN("Anderer Auftrag aktiv.", "Another job is active."); return nil }
+        guard let lease = SuiteOperationLease.acquire() else { status = EN("Anderer Auftrag aktiv oder Auftragssperre nicht verfügbar.", "Another job is active or the operation lock is unavailable."); return nil }
+        return lease
+    }
     @Published var leftPath: String = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first?.path ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads").path
     @Published var rightPath: String = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first?.path ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads").path
     private var leftViewRevision = 0
@@ -33,15 +40,28 @@ struct ExplorerResizeHandle: View {
     private struct VisibleKey: Equatable { let revision: Int; let query: String; let sort: ExplorerSort }
     private var leftVisibleCache: (key: VisibleKey, entries: [ExplorerEntry])?
     private var rightVisibleCache: (key: VisibleKey, entries: [ExplorerEntry])?
-    @Published var leftEntries: [ExplorerEntry] = [] { didSet { leftViewRevision &+= 1; leftVisibleCache = nil } }
-    @Published var rightEntries: [ExplorerEntry] = [] { didSet { rightViewRevision &+= 1; rightVisibleCache = nil } }
+    private struct SelectedCache { let revision: Int; let selection: Set<String>; let entries: [ExplorerEntry] }
+    private var leftSelectedCache: SelectedCache?, rightSelectedCache: SelectedCache?
+    private var leftEntryIndex = ExplorerEntryIndex(), rightEntryIndex = ExplorerEntryIndex()
+    func selectedEntries(left: Bool) -> [ExplorerEntry] {
+        let selected = left ? leftSelection : rightSelection
+        guard !selected.isEmpty else { return [] }
+        let revision = left ? leftViewRevision : rightViewRevision
+        if let cache = left ? leftSelectedCache : rightSelectedCache, cache.revision == revision, cache.selection == selected { return cache.entries }
+        let result = (left ? leftEntryIndex : rightEntryIndex).selected(selected, in: left ? leftEntries : rightEntries)
+        let cache = SelectedCache(revision: revision, selection: selected, entries: result)
+        if left { leftSelectedCache = cache } else { rightSelectedCache = cache }
+        return result
+    }
+    @Published var leftEntries: [ExplorerEntry] = [] { didSet { leftEntryIndex = ExplorerEntryIndex(leftEntries); leftViewRevision &+= 1; leftVisibleCache = nil; leftSelectedCache = nil } }
+    @Published var rightEntries: [ExplorerEntry] = [] { didSet { rightEntryIndex = ExplorerEntryIndex(rightEntries); rightViewRevision &+= 1; rightVisibleCache = nil; rightSelectedCache = nil } }
     func visibleEntries(left: Bool, query: String, sort: ExplorerSort) -> [ExplorerEntry] {
         let key = VisibleKey(revision: left ? leftViewRevision : rightViewRevision, query: query, sort: sort)
         if let cache = left ? leftVisibleCache : rightVisibleCache, cache.key == key { return cache.entries }
         let source = left ? leftEntries : rightEntries
         let sizes = left ? leftMeasured : rightMeasured
         var result = query.isEmpty ? source : source.filter { $0.name.localizedCaseInsensitiveContains(query) }
-        if !sizes.isEmpty { result = result.map { e in sizes[e.url.path].map { ExplorerEntry(url: e.url, isDirectory: e.isDirectory, size: $0, modified: e.modified, added: e.added) } ?? e } }
+        if !sizes.isEmpty { result = result.map { e in sizes[e.url.path].map { ExplorerEntry(url: e.url, isDirectory: e.isDirectory, size: $0, modified: e.modified, added: e.added, remote: e.remote) } ?? e } }
         result.sort { sort.ordered($0, $1) }
         if left { leftVisibleCache = (key, result) } else { rightVisibleCache = (key, result) }
         return result
@@ -167,8 +187,8 @@ struct ExplorerResizeHandle: View {
     @Published var rightUsed: Double?
     @Published var leftSpace = ""
     @Published var rightSpace = ""
-    @Published var leftMeasured: [String: Int64] = [:] { didSet { leftViewRevision &+= 1; leftVisibleCache = nil } }
-    @Published var rightMeasured: [String: Int64] = [:] { didSet { rightViewRevision &+= 1; rightVisibleCache = nil } }
+    @Published var leftMeasured: [String: Int64] = [:] { didSet { leftViewRevision &+= 1; leftVisibleCache = nil; leftSelectedCache = nil } }
+    @Published var rightMeasured: [String: Int64] = [:] { didSet { rightViewRevision &+= 1; rightVisibleCache = nil; rightSelectedCache = nil } }
     @Published var leftMeasure: Control?
     @Published var rightMeasure: Control?
     @Published var leftMeasureStatus = ""
@@ -184,37 +204,61 @@ struct ExplorerResizeHandle: View {
     }
     func autoMeasure(left: Bool) {
         let ticket = UUID()
-        (left ? leftMeasure : rightMeasure)?.cancel()
-        if left { leftMeasureTicket = ticket; leftMeasure = nil; leftMeasureStatus = "" }
-        else { rightMeasureTicket = ticket; rightMeasure = nil; rightMeasureStatus = "" }
+        let previous = left ? leftMeasure : rightMeasure
+        previous?.cancel()
+        if left { leftMeasureTicket = ticket; if previous != nil { leftMeasure = nil } }
+        else { rightMeasureTicket = ticket; if previous != nil { rightMeasure = nil } }
         let path = left ? leftPath : rightPath
-        guard !busy, (left ? leftLoaded : rightLoaded) == path else { return }
-        let selected = left ? leftSelection : rightSelection
-        let selectedFolders = (left ? leftEntries : rightEntries).filter { $0.isDirectory && selected.contains($0.url.path) }
-        let cached = selectedFolders.compactMap { e -> (String, Int64)? in guard let c = sizeCache[e.url.path], Date().timeIntervalSince(c.date) < 30, c.modified == e.modified else { return nil }; return (e.url.path, c.bytes) }
+        guard workspaceVisible, !busy, (left ? leftLoaded : rightLoaded) == path else { return }
+        let hasSelection = !(left ? leftSelection : rightSelection).isEmpty
+        let status = ""
+        if left { if leftMeasureStatus != status { leftMeasureStatus = status } }
+        else { if rightMeasureStatus != status { rightMeasureStatus = status } }
+        guard hasSelection else { return }
+        // Mouse highlighting does not wait for folder metadata or recursive SMB work.
+        // Superseded timers and workers must not publish old selection results.
+        DispatchQueue.main.asyncAfter(deadline: .now() + ((left ? leftRemote : rightRemote) ? 0.9 : 0.35)) { [weak self] in
+            guard let self, (left ? self.leftMeasureTicket : self.rightMeasureTicket) == ticket,
+                  self.workspaceVisible, !self.busy, (left ? self.leftLoaded : self.rightLoaded) == path,
+                  (left ? self.leftPath : self.rightPath) == path else { return }
+            self.prepareMeasurement(left: left)
+        }
+    }
+    private func prepareMeasurement(left: Bool) {
+        let selectedFolders = selectedEntries(left: left).filter { $0.isDirectory }
+        guard !selectedFolders.isEmpty else { return }
+        let lifetime: TimeInterval = (left ? leftRemote : rightRemote) ? 60 : 30
+        let now = Date()
+        let cached = selectedFolders.compactMap { e -> (String, Int64)? in
+            guard let c = sizeCache[e.id], now.timeIntervalSince(c.date) < lifetime, c.modified == e.modified else { return nil }
+            return (e.id, c.bytes)
+        }
         let known = Dictionary(uniqueKeysWithValues: cached)
-        let items = selectedFolders.filter { known[$0.url.path] == nil }
-        // Recalculate the selected folders, rather than presenting stale totals.
-        if left { leftMeasured = known } else { rightMeasured = known }
+        let items = selectedFolders.filter { known[$0.id] == nil }
+        // Keep measured snapshots for other rows in this directory. Clicking a
+        // different file no longer clears, remaps and re-sorts the entire list.
+        var snapshot = left ? leftMeasured : rightMeasured
+        for item in items { snapshot.removeValue(forKey: item.id) }
+        snapshot.merge(known) { _, value in value }
+        if snapshot.count > 512 {
+            let selected = left ? leftSelection : rightSelection
+            snapshot = snapshot.filter { selected.contains($0.key) }
+        }
+        if left { if leftMeasured != snapshot { leftMeasured = snapshot } }
+        else { if rightMeasured != snapshot { rightMeasured = snapshot } }
         if !cached.isEmpty { if left { leftMeasureStatus = "Zwischengespeicherte Momentaufnahme" } else { rightMeasureStatus = "Zwischengespeicherte Momentaufnahme" } }
         guard !items.isEmpty else { return }
-        if left { leftMeasureStatus = "Berechnung vorbereitet …" } else { rightMeasureStatus = "Berechnung vorbereitet …" }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
-            guard let self, (left ? self.leftMeasureTicket : self.rightMeasureTicket) == ticket,
-                  !self.busy, (left ? self.leftLoaded : self.rightLoaded) == path,
-                  (left ? self.leftPath : self.rightPath) == path else { return }
-            self.measure(items, left: left)
-        }
+        measure(items, left: left)
     }
     func stopMeasurement(left: Bool) {
         if left { leftMeasureTicket = UUID() } else { rightMeasureTicket = UUID() }
-        (left ? leftMeasure : rightMeasure)?.cancel()
+        guard let control = left ? leftMeasure : rightMeasure else { return }
+        control.cancel()
         if left { leftMeasureStatus = "Breche Berechnung ab …" } else { rightMeasureStatus = "Breche Berechnung ab …" }
     }
     func measure(_ entries: [ExplorerEntry], left: Bool) {
         guard !entries.isEmpty, (left ? leftMeasure : rightMeasure) == nil else { return }
         let control = Control()
-        for entry in entries { if left { leftMeasured.removeValue(forKey: entry.url.path) } else { rightMeasured.removeValue(forKey: entry.url.path) } }
         let path = left ? leftPath : rightPath
         if left { leftMeasure = control; leftMeasureStatus = "Berechne Ordnergrößen …" } else { rightMeasure = control; rightMeasureStatus = "Berechne Ordnergrößen …" }
         (left ? leftMeasureQueue : rightMeasureQueue).async { [weak self] in
@@ -254,6 +298,31 @@ struct ExplorerResizeHandle: View {
         }
     }
     private var leftGeneration = UUID(), rightGeneration = UUID()
+    private var leftReadTicket = ExplorerReadTicket(), rightReadTicket = ExplorerReadTicket()
+    private var workspaceVisible = true
+    private(set) var leftMount: String?, rightMount: String?
+    private var leftDirectoryID: CreatedCopyDirectory?, rightDirectoryID: CreatedCopyDirectory?
+    private(set) var leftRemote = false, rightRemote = false
+    func setWorkspaceVisible(_ visible: Bool) {
+        guard workspaceVisible != visible else { return }
+        workspaceVisible = visible
+        if visible {
+            refreshDrives()
+            if !busy {
+                if leftLoaded == leftPath { refresh(sideLeft: true, recordHistory: false, automatic: true) }
+                else { refresh(sideLeft: true) }
+                if rightLoaded == rightPath { refresh(sideLeft: false, recordHistory: false, automatic: true) }
+                else { refresh(sideLeft: false) }
+                if !leftSelection.isEmpty { autoMeasure(left: true) }
+                if !rightSelection.isEmpty { autoMeasure(left: false) }
+            }
+        } else {
+            stopMeasurement(left: true); stopMeasurement(left: false)
+            leftReadTicket.cancel(); rightReadTicket.cancel()
+            leftGeneration = UUID(); rightGeneration = UUID()
+            leftReading = false; rightReading = false
+        }
+    }
     private var leftReading = false, rightReading = false
     private let leftQueue = DispatchQueue(label: "explorer.left", qos: .utility)
     private let rightQueue = DispatchQueue(label: "explorer.right", qos: .utility)
@@ -287,7 +356,7 @@ struct ExplorerResizeHandle: View {
     private func finishWatchRefresh(_ path: String, left: Bool) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             guard let self, (left ? self.leftWatchPath : self.rightWatchPath) == path else { return }
-            guard !self.busy, (left ? self.leftPath : self.rightPath) == path else {
+            guard self.workspaceVisible, !self.busy, (left ? self.leftPath : self.rightPath) == path else {
                 if left { self.leftWatchPending = false } else { self.rightWatchPending = false }; return
             }
             if left ? self.leftReading : self.rightReading { self.finishWatchRefresh(path, left: left); return }
@@ -307,44 +376,156 @@ struct ExplorerResizeHandle: View {
         restoreActiveTab(left: true); restoreActiveTab(left: false)
         refreshBoth(); refreshDrives()
         timer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { guard let self, !self.busy else { return }; self.refreshTick = (self.refreshTick + 1) % 4; self.refreshDrives(); if self.leftLoaded == self.leftPath && (self.leftWatch == nil || self.refreshTick == 0) { self.refresh(sideLeft: true, automatic: true) }; if self.rightLoaded == self.rightPath && (self.rightWatch == nil || self.refreshTick == 0) { self.refresh(sideLeft: false, automatic: true) } }
+            MainActor.assumeIsolated { guard let self else { return }
+                self.refreshTick = (self.refreshTick + 1) % 4
+                let active = NSApp.isActive
+                if ExplorerRefreshPolicy.shouldRefreshDrives(visible: self.workspaceVisible, active: active, busy: self.busy, tick: self.refreshTick) { self.refreshDrives() }
+                if ExplorerRefreshPolicy.shouldRefresh(visible: self.workspaceVisible, active: active, busy: self.busy, loaded: self.leftLoaded == self.leftPath, watched: self.leftWatch != nil, tick: self.refreshTick) { self.refresh(sideLeft: true, recordHistory: false, automatic: true) }
+                if ExplorerRefreshPolicy.shouldRefresh(visible: self.workspaceVisible, active: active, busy: self.busy, loaded: self.rightLoaded == self.rightPath, watched: self.rightWatch != nil, tick: self.refreshTick) { self.refresh(sideLeft: false, recordHistory: false, automatic: true) } }
         }
     }
     func navigate(_ path: String, left: Bool) { guard !busy else { return }; if left { leftPath = path } else { rightPath = path }; refresh(sideLeft: left) }
     func home(left: Bool) { navigate(FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first?.path ?? NSHomeDirectory() + "/Downloads", left: left) }
     func favorite(_ path: String) { if favorites.contains(path) { favorites.removeAll { $0 == path }; favoriteMetadata.removeValue(forKey: path) } else { favorites.append(path) }; persistFavorites() }
     func trash(_ paths: Set<String>, left: Bool, confirm: Bool = true) {
-        guard !busy, let loaded = left ? leftLoaded : rightLoaded,
+        guard let lease = acquireMutation() else { return }
+        guard canStartMutation() else { return }
+        guard !busy, pendingCopy == nil, let loaded = left ? leftLoaded : rightLoaded,
               loaded == (left ? leftPath : rightPath), !paths.isEmpty else { return }
         let items = (left ? leftEntries : rightEntries).filter { paths.contains($0.url.path) && $0.url.deletingLastPathComponent().path == loaded }
         guard !items.isEmpty else { return }
+        let directNAS = !confirm // Explicitly requested Finder-style keyboard action.
         if confirm {
         let alert = NSAlert(); alert.alertStyle = .warning
         alert.messageText = EN("\(items.count) Einträge in den Papierkorb verschieben?", "Move \(items.count) items to Trash?")
-        alert.informativeText = loaded + "\n" + items.prefix(8).map { $0.name }.joined(separator: "\n") + (items.count > 8 ? "\n…" : "") + EN("\nOhne Papierkorb wird nichts endgültig gelöscht.", "\nNothing is permanently deleted if Trash is unavailable.")
+        alert.informativeText = loaded + "\n" + items.prefix(8).map { $0.name }.joined(separator: "\n") + (items.count > 8 ? "\n…" : "") + EN("\nOhne Papierkorb kann die Löschung auf einem NAS endgültig sein. Dateien und Ordner sind betroffen.", "\nIf Trash is unavailable, deletion on a NAS may be permanent. Files and folders are affected.")
         alert.addButton(withTitle: L("Papierkorb")); alert.addButton(withTitle: L("Abbrechen"))
         alert.buttons[0].keyEquivalent = ""; alert.buttons[1].keyEquivalent = "\r"
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         }
-        guard let expectedMount = mountIdentity(loaded), !loaded.hasPrefix("/Volumes/") || expectedMount != mountIdentity("/") else { status = "Laufwerk nicht verfügbar"; return }
+        guard let expectedMount = left ? leftMount : rightMount,
+              let expectedParent = left ? leftDirectoryID : rightDirectoryID else { status = "Laufwerk nicht verfügbar"; return }
         stopMeasurement(left: true); stopMeasurement(left: false)
         busy = true; failed = false; status = "Verschiebe in Papierkorb …"
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let fm = FileManager.default
             let volume = try? URL(fileURLWithPath: loaded).resourceValues(forKeys: [.volumeURLKey])
-            var count = 0; var errors: [String] = []
-            for item in items {
-                do {
-                    guard mountIdentity(loaded) == expectedMount, mountIdentity(item.url.path) == expectedMount, !(loaded.hasPrefix("/Volumes/") && volume?.volume?.path == "/") else { throw CopyFailure(detail: "Laufwerk nicht verfügbar") }
-                    try fm.trashItem(at: item.url, resultingItemURL: nil); count += 1
-                } catch { errors.append(item.name + ": " + error.localizedDescription) }
+            var count = 0; var errors: [String] = []; var notes: [String] = []
+            // The selected top-level entries are revalidated before descriptor-relative removal.
+            var serverRemoval: [(url: URL, identity: CreatedCopyDirectory)] = []
+            let logURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("FolderCopyLight").appendingPathComponent("trash-" + UUID().uuidString + ".log")
+            func describe(_ error: Error) -> String {
+                let e = error as NSError
+                let underlying = (e.userInfo[NSUnderlyingErrorKey] as? NSError).map { " [\($0.domain) \($0.code): \($0.localizedDescription)]" } ?? ""
+                return "\(e.domain) \(e.code): \(e.localizedDescription)" + underlying
             }
-            let result = "\(count) verschoben · \(errors.count) Fehler" + (errors.first.map { " · " + $0 } ?? "")
+            func removableEntry(_ path: String) -> Bool {
+                var st = stat()
+                guard path.withCString({ Darwin.lstat($0, &st) }) == 0 else { return false }
+                let kind = st.st_mode & mode_t(S_IFMT)
+                return kind == mode_t(S_IFREG) || kind == mode_t(S_IFDIR)
+            }
+            let parentIdentity = sameCopyIdentity(expectedParent, copyIdentity(loaded)) ? expectedParent : nil
+            var cachedMissingTrash: NSError?
+            var recycleCandidates: [URL]?
+            for item in items {
+                var original: CreatedCopyDirectory?
+                do {
+                    guard let parentIdentity, sameCopyIdentity(parentIdentity, copyIdentity(loaded)), mountIdentity(loaded) == expectedMount, mountIdentity(item.url.path) == expectedMount, !(loaded.hasPrefix("/Volumes/") && volume?.volume?.path == "/") else { throw CopyFailure(detail: "Laufwerk nicht verfügbar") }
+                    guard let before = copyIdentity(item.url.path), before.inode != 0 else { throw CopyFailure(detail: "Eintrag nicht verfügbar") }
+                    original = before
+                    // Never move the recycle directory itself or items already inside it.
+                    if expectedMount.hasPrefix("smbfs:"), let root = volume?.volume,
+                       ExplorerNASDropPolicy.insideRecycle(item.url.path, root: root.path) { throw CopyFailure(detail: "Netzwerkpapierkorb ist geschützt") }
+                    do {
+                        if let cachedMissingTrash { throw cachedMissingTrash }
+                        try fm.trashItem(at: item.url, resultingItemURL: nil)
+                        notes.append("Native Trash: " + item.url.path)
+                    } catch {
+                        notes.append("Native Trash unavailable: " + item.url.path + " · " + describe(error))
+                        if expectedMount.hasPrefix("smbfs:"), ExplorerNASDropPolicy.volumeTrashMissing(error as NSError) { cachedMissingTrash = error as NSError }
+                        guard expectedMount.hasPrefix("smbfs:"), ExplorerNASDropPolicy.trashUnsupported(error as NSError), let root = volume?.volume,
+                              let current = copyIdentity(item.url.path), current.device == before.device, current.inode == before.inode,
+                              mountIdentity(item.url.path) == expectedMount,
+                              item.url.standardizedFileURL.resolvingSymlinksInPath().path == item.url.standardizedFileURL.path else { throw error }
+                        // Only an existing, unambiguous NAS recycle directory at the mounted share root.
+                        // Never create a recycle directory, never delete a source, never overwrite.
+                        if recycleCandidates == nil {
+                            recycleCandidates = ["@Recycle", "#recycle"].map { root.appendingPathComponent($0, isDirectory: true) }.filter { candidate in
+                                guard let v = try? candidate.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]), v.isDirectory == true, v.isSymbolicLink == false else { return false }
+                                return candidate.standardizedFileURL.resolvingSymlinksInPath().path == candidate.standardizedFileURL.path && mountIdentity(candidate.path) == expectedMount
+                            }
+                        }
+                        let candidates = recycleCandidates ?? []
+                        guard candidates.count == 1, let recycle = candidates.first,
+                              !item.url.path.hasPrefix(recycle.path + "/"), item.url.path != recycle.path,
+                              !recycle.path.hasPrefix(item.url.path + "/"),
+                              mountIdentity(loaded) == expectedMount else { throw error }
+                        let destination = recycle.appendingPathComponent(item.name)
+                        guard recycle.standardizedFileURL.resolvingSymlinksInPath().path == recycle.standardizedFileURL.path,
+                              (try? recycle.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])).map({ $0.isDirectory == true && $0.isSymbolicLink == false }) == true,
+                              mountIdentity(recycle.path) == expectedMount, mountIdentity(item.url.path) == expectedMount,
+                              let latest = copyIdentity(item.url.path), latest.device == before.device, latest.inode == before.inode else { throw error }
+                        let result = item.url.path.withCString { a in destination.path.withCString { b in Darwin.renamex_np(a, b, UInt32(RENAME_EXCL)) } }
+                        guard result == 0 else { let code = errno; throw NSError(domain: NSPOSIXErrorDomain, code: Int(code), userInfo: [NSFilePathErrorKey: destination.path]) }
+                        notes.append("NAS recycle: " + item.url.path + " → " + destination.path)
+                    }
+                    count += 1
+                } catch {
+                    let detail = describe(error)
+                    notes.append("FAILED: " + item.url.path + " · " + detail)
+                    if expectedMount.hasPrefix("smbfs:"), ExplorerNASDropPolicy.trashUnsupported(error as NSError),
+                       let root = volume?.volume, !ExplorerNASDropPolicy.insideRecycle(item.url.path, root: root.path),
+                       let before = original, let now = copyIdentity(item.url.path), now.device == before.device, now.inode == before.inode,
+                       mountIdentity(loaded) == expectedMount, mountIdentity(item.url.path) == expectedMount,
+                       item.url.standardizedFileURL.resolvingSymlinksInPath().path == item.url.standardizedFileURL.path,
+                       removableEntry(item.url.path) {
+                        serverRemoval.append((item.url, before))
+                    } else { errors.append(item.name + ": " + detail) }
+                }
+            }
+            var removedOnServer = 0
+            if !serverRemoval.isEmpty {
+                // The user explicitly chose direct NAS deletion for Command-Backspace.
+                // The ordinary button/menu confirmation, if used, already warned of permanence.
+                for entry in serverRemoval {
+                    guard let parentIdentity, sameCopyIdentity(parentIdentity, copyIdentity(loaded)),
+                          mountIdentity(loaded) == expectedMount, mountIdentity(entry.url.path) == expectedMount,
+                          sameCopyIdentity(entry.identity, copyIdentity(entry.url.path)),
+                          entry.url.deletingLastPathComponent().path == loaded,
+                          entry.url.standardizedFileURL.resolvingSymlinksInPath().path == entry.url.standardizedFileURL.path,
+                          removableEntry(entry.url.path) else { errors.append(entry.url.lastPathComponent + ": Eintrag oder Laufwerk geändert"); notes.append("Server delete refused: " + entry.url.path); continue }
+                    do {
+                        try ExplorerNASRemoval.remove(parent: loaded, name: entry.url.lastPathComponent,
+                            expectedParent: ExplorerRemovalIdentity(device: parentIdentity.device, inode: parentIdentity.inode),
+                            expectedEntry: ExplorerRemovalIdentity(device: entry.identity.device, inode: entry.identity.inode))
+                        removedOnServer += 1
+                        notes.append((directNAS ? "Keyboard server deletion" : "Confirmed server deletion") + " (recovery not guaranteed): " + entry.url.path)
+                    } catch {
+                        let detail = describe(error)
+                        errors.append(entry.url.lastPathComponent + ": " + detail)
+                        notes.append("Server delete failed or partial: " + entry.url.path + " · " + detail)
+                    }
+                }
+            }
+            let result = "\(count) verschoben · \(removedOnServer) auf NAS gelöscht · \(errors.count) Fehler" + (errors.first.map { " · " + $0 } ?? "")
             let hasErrors = !errors.isEmpty
-            DispatchQueue.main.async { guard let self else { return }; self.busy = false; self.failed = hasErrors; self.status = hasErrors ? "Papierkorb: nicht alle Einträge verschoben" : "In Papierkorb verschoben"; self.info = result; self.refreshBoth() }
+            let savedLog: URL? = (try? fm.createDirectory(at: logURL.deletingLastPathComponent(), withIntermediateDirectories: true)).flatMap { _ in
+                (try? notes.joined(separator: "\n").write(to: logURL, atomically: true, encoding: .utf8)).map { _ in logURL }
+            }
+            DispatchQueue.main.async { defer { withExtendedLifetime(lease) {} }; guard let self else { return }; self.busy = false; self.failed = hasErrors; self.status = hasErrors ? "Papierkorb: nicht alle Einträge verschoben" : (removedOnServer > 0 ? EN("NAS-Löschung abgeschlossen", "NAS deletion completed") : "In Papierkorb verschoben"); self.info = result; self.copyLog = savedLog; self.refreshBoth()
+                if hasErrors && expectedMount.hasPrefix("smbfs:") {
+                    let alert = NSAlert(); alert.alertStyle = .warning
+                    alert.messageText = EN("NAS-Papierkorb nicht für alle Einträge verfügbar", "NAS Trash unavailable for some items")
+                    alert.informativeText = result + EN("\nBei einem Abbruch können Ordner teilweise gelöscht worden sein. Weitere Details im Protokoll.", "\nIf removal fails, folders may have been partly deleted. See the log for details.")
+                    alert.addButton(withTitle: "OK"); alert.runModal()
+                }
+            }
         }
     }
     func rename(_ entry: ExplorerEntry, left: Bool, name: String, expectedIdentity: String) -> Bool {
+        guard let lease = acquireMutation() else { return false }; defer { withExtendedLifetime(lease) {} }
+        guard canStartMutation() else { return false }
         let parent = entry.url.deletingLastPathComponent()
         let path = parent.path
         guard !busy, (left ? leftLoaded : rightLoaded) == path, (left ? leftPath : rightPath) == path else { return false }
@@ -425,13 +606,16 @@ struct ExplorerResizeHandle: View {
         if !NSWorkspace.shared.open(url) { failed = true; status = "NAS-Verbindung konnte nicht geöffnet werden"; info = "Bitte die Freigabe im Finder verbinden." }
     }
     func choose(left: Bool) {
-        let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = false
+        let panelLease = SuiteOperationLease.acquire(); defer { withExtendedLifetime(panelLease) {} }
+        let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = false; panel.canCreateDirectories = panelLease != nil
         if panel.runModal() == .OK, let url = panel.url {
             if left { leftPath = url.path } else { rightPath = url.path }
             refresh(sideLeft: left)
         }
     }
     func createFolder(left: Bool, name: String, expectedPath: String) {
+        guard let lease = acquireMutation() else { return  }; defer { withExtendedLifetime(lease) {} }
+        guard canStartMutation() else { return }
         let path = left ? leftPath : rightPath
         guard !busy, path == expectedPath, (left ? leftLoaded : rightLoaded) == path else { return }
         let root = URL(fileURLWithPath: path)
@@ -452,7 +636,7 @@ struct ExplorerResizeHandle: View {
             failed = false; status = "Ordner erstellt"; info = dest.path
         } catch { failed = true; status = "Ordner konnte nicht erstellt werden"; info = error.localizedDescription }
     }
-    func refreshBoth() { refresh(sideLeft: true); refresh(sideLeft: false) }
+    func refreshBoth() { guard workspaceVisible else { return }; refresh(sideLeft: true); refresh(sideLeft: false) }
     func refresh(sideLeft: Bool, recordHistory: Bool = true, automatic: Bool = false, historyIndex: Int? = nil, selectPath: String? = nil) {
         let path = sideLeft ? leftPath : rightPath
         if (sideLeft ? leftWatchPath : rightWatchPath) != path { stopWatch(left: sideLeft) }
@@ -464,33 +648,57 @@ struct ExplorerResizeHandle: View {
             else { rightMeasured = [:]; rightMeasureStatus = ""; rightMeasure = nil }
         }
         if sideLeft { leftReading = true } else { rightReading = true }
-        let generation = UUID(), hidden = showHidden
-        if sideLeft { leftGeneration = generation; if !automatic { leftLoaded = nil; leftSelection.removeAll() } } else { rightGeneration = generation; if !automatic { rightLoaded = nil; rightSelection.removeAll() } }
+        let generation = UUID(), hidden = showHidden, ticket = ExplorerReadTicket()
+        if sideLeft { leftReadTicket.cancel(); leftReadTicket = ticket; leftGeneration = generation; if !automatic { leftLoaded = nil; leftMount = nil; leftDirectoryID = nil; leftSelection.removeAll() } }
+        else { rightReadTicket.cancel(); rightReadTicket = ticket; rightGeneration = generation; if !automatic { rightLoaded = nil; rightMount = nil; rightDirectoryID = nil; rightSelection.removeAll() } }
+        let started = ProcessInfo.processInfo.systemUptime
         (sideLeft ? leftQueue : rightQueue).async { [weak self] in
+            guard !ticket.isCancelled else { return }
             do {
                 guard path.hasPrefix("/") else { throw CopyFailure(detail: "Bitte absoluten Ordnerpfad eingeben.") }
                 let root = URL(fileURLWithPath: path)
+                let mount = mountIdentity(path), directoryID = copyIdentity(path)
+                let volumeInfo = try? root.resourceValues(forKeys: [.volumeIsLocalKey])
+                let remote = volumeInfo?.volumeIsLocal == false || mount?.hasPrefix("smbfs:") == true
                 let keys: [URLResourceKey] = [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey, .addedToDirectoryDateKey]
                 let urls = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: keys, options: hidden ? [] : [.skipsHiddenFiles])
                 let items = urls.compactMap { url -> ExplorerEntry? in autoreleasepool {
-                    guard let v = try? url.resourceValues(forKeys: Set(keys)) else { return nil }
-                    return ExplorerEntry(url: url, isDirectory: v.isDirectory == true, size: v.isDirectory == true ? nil : v.fileSize.map(Int64.init), modified: v.contentModificationDate, added: v.addedToDirectoryDate)
+                    guard !ticket.isCancelled, let v = try? url.resourceValues(forKeys: Set(keys)) else { return nil }
+                    // Preserve the loaded parent spelling (e.g. /var vs /private/var).
+                    // Metadata comes from the actual enumerated child; no extra per-row stat.
+                    let child = root.appendingPathComponent(url.lastPathComponent, isDirectory: v.isDirectory == true)
+                    return ExplorerEntry(url: child, isDirectory: v.isDirectory == true, size: v.isDirectory == true ? nil : v.fileSize.map(Int64.init), modified: v.contentModificationDate, added: v.addedToDirectoryDate, remote: remote)
                 } }.sorted { $0.url.path < $1.url.path }
+                guard !ticket.isCancelled else { return }
                 let v = try? root.resourceValues(forKeys: [.volumeAvailableCapacityKey, .volumeTotalCapacityKey, .volumeIsLocalKey])
                 let space: String
                 let used: Double? = { guard let free = v?.volumeAvailableCapacity, let total = v?.volumeTotalCapacity, total > 0 else { return nil }; return max(0,min(1,Double(total-free)/Double(total))) }()
                 if let free = v?.volumeAvailableCapacity, let total = v?.volumeTotalCapacity { space = ByteCountFormatter.string(fromByteCount: Int64(free), countStyle: .file) + " frei · " + ByteCountFormatter.string(fromByteCount: Int64(max(0,total-free)), countStyle: .file) + " belegt" } else { space = "Speicherplatz unbekannt" }
                 DispatchQueue.main.async { guard let self, (sideLeft ? self.leftGeneration : self.rightGeneration) == generation, (sideLeft ? self.leftPath : self.rightPath) == path else { return }
-                    if sideLeft { self.leftReading = false } else { self.rightReading = false }
-                    if automatic && (sideLeft ? self.leftEntries : self.rightEntries) != items { self.invalidateSizes(relatedTo: path) }
+                    if sideLeft { self.leftReading = false; self.leftMount = mount; self.leftDirectoryID = directoryID; self.leftRemote = remote }
+                    else { self.rightReading = false; self.rightMount = mount; self.rightDirectoryID = directoryID; self.rightRemote = remote }
+                    if ProcessInfo.processInfo.environment["FILEDUO_PERF"] == "1" {
+                        NSLog("FileDuo B10 directory pane=%@ automatic=%@ remote=%@ entries=%d elapsed=%.3fs", sideLeft ? "left" : "right", automatic ? "yes" : "no", remote ? "yes" : "no", items.count, ProcessInfo.processInfo.systemUptime - started)
+                    }
+                    let directoryChanged = (sideLeft ? self.leftEntries : self.rightEntries) != items
+                    if automatic && directoryChanged {
+                        self.invalidateSizes(relatedTo: path)
+                        self.stopMeasurement(left: sideLeft)
+                        if sideLeft { self.leftMeasure = nil; if !self.leftMeasured.isEmpty { self.leftMeasured = [:] } }
+                        else { self.rightMeasure = nil; if !self.rightMeasured.isEmpty { self.rightMeasured = [:] } }
+                    }
                     if sideLeft { if self.leftEntries != items { self.leftEntries = items }; if self.leftUsed != used { self.leftUsed = used }; if self.leftLoaded != path { self.leftLoaded = path }; if self.leftSpace != space { self.leftSpace = space }; let selection = self.leftSelection.intersection(items.map { $0.url.path }); if selection != self.leftSelection { self.leftSelection = selection } } else { if self.rightEntries != items { self.rightEntries = items }; if self.rightUsed != used { self.rightUsed = used }; if self.rightLoaded != path { self.rightLoaded = path }; if self.rightSpace != space { self.rightSpace = space }; let selection = self.rightSelection.intersection(items.map { $0.url.path }); if selection != self.rightSelection { self.rightSelection = selection } }
                     if let selectPath, items.contains(where: { $0.url.path == selectPath }) {
                         if sideLeft { self.leftSelection = [selectPath] } else { self.rightSelection = [selectPath] }
                     }
-                    self.watchDirectory(path, left: sideLeft, local: v?.volumeIsLocal == true)
+                    if automatic && directoryChanged { self.autoMeasure(left: sideLeft) }
+                    self.watchDirectory(path, left: sideLeft, local: !remote && v?.volumeIsLocal == true)
                     if recordHistory { self.remember(path, left: sideLeft) }; if let historyIndex { if sideLeft { self.leftIndex = historyIndex } else { self.rightIndex = historyIndex } }
-                    self.syncActiveTab(left: sideLeft, path: path)
-                    UserDefaults.standard.set(path, forKey: sideLeft ? "explorerLeft" : "explorerRight")
+                    if !automatic {
+                        self.syncActiveTab(left: sideLeft, path: path)
+                        let key = sideLeft ? "explorerLeft" : "explorerRight"
+                        if UserDefaults.standard.string(forKey: key) != path { UserDefaults.standard.set(path, forKey: key) }
+                    }
                 }
             } catch { let message = error.localizedDescription; DispatchQueue.main.async { guard let self, (sideLeft ? self.leftGeneration : self.rightGeneration) == generation else { return }; if sideLeft { self.leftReading = false } else { self.rightReading = false }; self.stopWatch(left: sideLeft); self.invalidateSizes(relatedTo: path); self.status = "Ordner nicht lesbar"; self.info = message; if path.hasPrefix("/Volumes/") { self.info = message + " · SMB-Freigabe im Finder verbinden und über Laufwerke auswählen (nicht nur den Servernamen)." }; if sideLeft { self.leftEntries = []; self.leftLoaded = nil; self.leftSelection.removeAll(); self.leftUsed = nil; self.leftSpace = "Speicherplatz unbekannt" } else { self.rightEntries = []; self.rightLoaded = nil; self.rightSelection.removeAll(); self.rightUsed = nil; self.rightSpace = "Speicherplatz unbekannt" } } }
         }
@@ -554,11 +762,14 @@ struct ExplorerResizeHandle: View {
         control.cancel(); status = "Halte Auftrag an …"
     }
     func discardCopy() {
+        guard let lease = acquireMutation() else { return  }; defer { withExtendedLifetime(lease) {} }
         guard !busy, !cleanupPending else { return }
         do { try fm.removeItem(at: copyCheckpoint); pendingCopy = nil; status = "Auftrag verworfen; Teilkopien bleiben erhalten" }
         catch { info = error.localizedDescription }
     }
     func cleanInterruptedCopy() {
+        guard let lease = acquireMutation() else { return }
+        guard canStartMutation() else { return }
         guard !busy, let job = pendingCopy, let identity = job.nasIdentity else { return }
         let alert = NSAlert(); alert.alertStyle = .warning
         alert.messageText = L("Kopierauftrag aufräumen?")
@@ -712,7 +923,7 @@ struct ExplorerResizeHandle: View {
             }
             let message = "\(removed) temporäre Dateien · \(removedVisible) sichtbare Auftragsdateien · \(removedDirs) leere neue Ordner entfernt · \(retained) bewusst erhalten · \(issues) Probleme. Details im Protokoll."
             note(message)
-            DispatchQueue.main.async { guard let self else { return }; self.busy = false; self.failed = issues != 0
+            DispatchQueue.main.async { defer { withExtendedLifetime(lease) {} }; guard let self else { return }; self.busy = false; self.failed = issues != 0
                 self.status = issues == 0 ? "Aufräumen abgeschlossen" : "Aufräumen nicht vollständig"
                 self.info = message
                 if issues == 0 {
@@ -730,8 +941,16 @@ struct ExplorerResizeHandle: View {
             }
         }
     }
-    // Exclusive same-volume moves only; never fall back to copy-and-delete.
-    private struct UndoMove { let original: URL; let current: URL; let mount: String; let object: NSObject }
+    // Legacy rename/clipboard moves use exclusive rename. Folder drops have a separate
+    // background worker with a verified regular-file SMB fallback.
+    private struct UndoMove {
+        let original: URL; let current: URL; let mount: String; let object: NSObject?
+        let statID: CreatedCopyDirectory?
+        let originalParentID: CreatedCopyDirectory?
+        init(original: URL, current: URL, mount: String, object: NSObject? = nil, statID: CreatedCopyDirectory? = nil, originalParentID: CreatedCopyDirectory? = nil) {
+            self.original = original; self.current = current; self.mount = mount; self.object = object; self.statID = statID; self.originalParentID = originalParentID
+        }
+    }
     private var undoMoves: [UndoMove] = []
     private func objectID(_ url: URL) -> NSObject? {
         (try? url.resourceValues(forKeys: [.fileResourceIdentifierKey]))?.fileResourceIdentifier as? NSObject
@@ -744,7 +963,45 @@ struct ExplorerResizeHandle: View {
               !parent.path.hasPrefix(source.path + "/"), source.path != destination.path else { throw CopyFailure(detail: "Unsicherer Pfad oder anderes Laufwerk") }
         guard source.path.withCString({ a in destination.path.withCString { b in Darwin.renamex_np(a, b, UInt32(RENAME_EXCL)) } }) == 0 else { let code = errno; throw NSError(domain: NSPOSIXErrorDomain, code: Int(code), userInfo: [NSFilePathErrorKey: destination.path]) }
     }
+    func moveDropped(paths: [String], destination: URL, left: Bool, expectedMount: String, sourceIDs: [String: CreatedCopyDirectory], targetID: CreatedCopyDirectory) {
+        let pane = left ? leftPath : rightPath
+        guard !busy, pendingCopy == nil, (left ? leftLoaded : rightLoaded) == pane,
+              ExplorerNASDropPolicy.paneContainsDropTarget(pane: pane, target: destination.path),
+              ExplorerNASDropPolicy.safePaneDrop(paths, target: destination.path), let lease = acquireMutation() else { return }
+        let unique = paths.sorted().map { URL(fileURLWithPath: $0).standardizedFileURL }
+        stopMeasurement(left: true); stopMeasurement(left: false)
+        busy = true; failed = false; status = EN("Verschiebe …", "Moving …"); info = EN("Quelle und Ziel werden geprüft.", "Checking source and destination.")
+        undoMoves = []
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            var completed: [UndoMove] = []; var problem: String?
+            do {
+                // Preflight every entry before the first move; the exclusive filesystem
+                // primitive remains authoritative even if another program races us.
+                for source in unique {
+                    guard let id = sourceIDs[source.path] else { throw CopyFailure(detail: "Quellidentität fehlt: " + source.path) }
+                    try ExplorerMoveWorker.validate(source, destination.appendingPathComponent(source.lastPathComponent), mount: expectedMount, sourceID: id, targetID: targetID)
+                }
+                for source in unique {
+                    guard let id = sourceIDs[source.path], let origin = copyIdentity(source.deletingLastPathComponent().path) else { throw CopyFailure(detail: "Quellidentität fehlt") }
+                    let dest = destination.appendingPathComponent(source.lastPathComponent)
+                    let receipt = try ExplorerMoveWorker.move(source, dest, mount: expectedMount, sourceID: id, targetID: targetID)
+                    completed.append(UndoMove(original: source, current: dest, mount: expectedMount, statID: receipt, originalParentID: origin))
+                }
+            } catch { problem = error.localizedDescription }
+            let moves = completed, error = problem
+            DispatchQueue.main.async {
+                defer { withExtendedLifetime(lease) {} }
+                guard let self else { return }
+                self.undoMoves = moves; self.busy = false; self.failed = error != nil
+                self.status = error == nil ? "Verschoben" : "Verschieben unterbrochen"
+                self.info = "\(moves.count) Einträge verschoben" + (error.map { " · " + $0 } ?? " · ⌘Z möglich")
+                self.refreshBoth()
+            }
+        }
+    }
     func moveClipboard(left: Bool) {
+        guard let lease = acquireMutation() else { return  }; defer { withExtendedLifetime(lease) {} }
+        guard canStartMutation() else { return }
         guard !busy, pendingCopy == nil, let urls = NSPasteboard.general.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty else { return }
         let target = left ? leftPath : rightPath
         guard (left ? leftLoaded : rightLoaded) == target, let identity = mountIdentity(target), !target.hasPrefix("/Volumes/") || identity != mountIdentity("/") else { return }
@@ -764,14 +1021,40 @@ struct ExplorerResizeHandle: View {
         failed = false; status = "Verschoben"; info = "\(undoMoves.count) Einträge · ⌘Z möglich"; refreshBoth()
     }
     func undoLastMove() {
-        guard !busy, pendingCopy == nil, !undoMoves.isEmpty else { return }
+        guard !busy, pendingCopy == nil, !undoMoves.isEmpty, let lease = acquireMutation() else { return }
+        if undoMoves.allSatisfy({ $0.statID != nil }) {
+            let actions = undoMoves
+            busy = true; failed = false; status = EN("Mache Verschieben rückgängig …", "Undoing move …")
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                var remaining = actions; var problem: String?
+                while let action = remaining.last {
+                    do {
+                        guard let id = action.statID, let parent = action.originalParentID,
+                              sameCopyIdentity(parent, copyIdentity(action.original.deletingLastPathComponent().path)) else { throw CopyFailure(detail: "Ursprünglicher Ordner nicht verfügbar") }
+                        _ = try ExplorerMoveWorker.move(action.current, action.original, mount: action.mount, sourceID: id, targetID: parent)
+                        remaining.removeLast()
+                    } catch { problem = error.localizedDescription; break }
+                }
+                let left = remaining, error = problem
+                DispatchQueue.main.async {
+                    defer { withExtendedLifetime(lease) {} }; guard let self else { return }
+                    self.undoMoves = left; self.busy = false; self.failed = error != nil
+                    self.status = error == nil ? "Aktion rückgängig" : "Rückgängig nicht vollständig möglich"
+                    self.info = error ?? EN("Verschieben rückgängig gemacht.", "Move undone."); self.refreshBoth()
+                }
+            }
+            return
+        }
+        defer { withExtendedLifetime(lease) {} }
         while let action = undoMoves.last {
-            do { guard objectID(action.current)?.isEqual(action.object) == true else { throw CopyFailure(detail: "Datei wurde ersetzt oder ist nicht verfügbar") }; try exclusiveMove(action.current, action.original, identity: action.mount); undoMoves.removeLast() }
+            do { guard let object = action.object, objectID(action.current)?.isEqual(object) == true else { throw CopyFailure(detail: "Datei wurde ersetzt oder ist nicht verfügbar") }; try exclusiveMove(action.current, action.original, identity: action.mount); undoMoves.removeLast() }
             catch { failed = true; status = "Rückgängig nicht vollständig möglich"; info = error.localizedDescription; refreshBoth(); return }
         }
         failed = false; status = "Aktion rückgängig"; refreshBoth()
     }
     func batchRename(left: Bool) {
+        guard let lease = acquireMutation() else { return  }; defer { withExtendedLifetime(lease) {} }
+        guard canStartMutation() else { return }
         let path = left ? leftPath : rightPath
         let chosen = left ? leftSelection : rightSelection
         let entries = (left ? leftEntries : rightEntries).filter { chosen.contains($0.url.path) }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
@@ -831,10 +1114,14 @@ struct ExplorerResizeHandle: View {
         let chosen = fromLeft ? leftSelection : rightSelection
         startCopy(paths: (fromLeft ? leftEntries : rightEntries).filter { chosen.contains($0.url.path) }.map { $0.url.path }, destinationLeft: !fromLeft)
     }
-    func startCopy(paths: [String], destinationLeft: Bool, names: [String: String]? = nil) {
+    func startCopy(paths: [String], destinationLeft: Bool, names: [String: String]? = nil, folder: URL? = nil) {
+        guard canStartMutation() else { return }
         guard !busy, pendingCopy == nil, !paths.isEmpty else { status = "Zuerst gespeicherten Auftrag fortsetzen oder aufräumen"; return }
-        let target = destinationLeft ? leftPath : rightPath
-        guard (destinationLeft ? leftLoaded : rightLoaded) == target, let identity = mountIdentity(target), !target.hasPrefix("/Volumes/") || identity != mountIdentity("/") else { status = "Ziel nicht verbunden"; return }
+        let pane = destinationLeft ? leftPath : rightPath
+        let target = folder?.path ?? pane
+        guard (destinationLeft ? leftLoaded : rightLoaded) == pane,
+              folder == nil || folder?.deletingLastPathComponent().path == pane,
+              let identity = mountIdentity(target), !target.hasPrefix("/Volumes/") || identity != mountIdentity("/") else { status = "Ziel nicht verbunden"; return }
         var job = Job(); job.name = "Explorer"; job.sources = Array(Set(paths)).sorted(); job.target = target; job.nasIdentity = identity; job.explorerRoots = true; job.verify = true; job.mode = "Ergänzen"
         var mounts: [String: String] = [:]
         for path in job.sources { guard let id = mountIdentity(path), !path.hasPrefix("/Volumes/") || id != mountIdentity("/") else { status = "Quelle nicht verbunden: " + path; return }; mounts[path] = id }
@@ -856,13 +1143,15 @@ struct ExplorerResizeHandle: View {
                 failed = true; status = "Kopieren nicht möglich"; info = "Quelle und tatsächliches Ziel überschneiden sich: \(source.path) → \(destination.path). Bitte einen anderen Zielordner wählen."; return
             }
         }
+        guard let lease = acquireMutation() else { return }
         do { try fm.createDirectory(at: copyFolder, withIntermediateDirectories: true); try JSONEncoder().encode(job).write(to: copyCheckpoint, options: .atomic) }
         catch { status = "Auftrag nicht speicherbar"; info = error.localizedDescription; return }
-        pendingCopy = job; runCopy(job, recovering: false)
+        pendingCopy = job; runCopy(job, recovering: false, lease: lease)
     }
     func resumeCopy() { if let job = pendingCopy, !busy, !cleanupPending { runCopy(job, recovering: true) } }
-    private func runCopy(_ job: Job, recovering: Bool) {
-        guard !busy else { return }
+    private func runCopy(_ job: Job, recovering: Bool, lease existingLease: SuiteOperationLease? = nil) {
+        guard canStartMutation() else { return }
+        guard !busy, let lease = existingLease ?? acquireMutation() else { return }
         stopMeasurement(left: true); stopMeasurement(left: false)
         busy = true; failed = false; progress = 0; copiedCount = 0; skippedCount = 0; remainingCount = 0; copyBytes = 0; copyVerifiedBytes = 0; copyTotal = 0; copyRate = 0; copyDuration = 0; status = "Analysiere …"
         let started = Date()
@@ -885,7 +1174,7 @@ struct ExplorerResizeHandle: View {
             writer(result); try? handle?.close()
             let copied = engine.p.done-engine.skipped, skipped = engine.skipped
             let finalBytes = engine.p.bytes, finalTotal = engine.p.total, written = engine.p.verifiedBytes, duration = Date().timeIntervalSince(started)
-            DispatchQueue.main.async { guard let self else { return }; self.copyBytes = finalBytes; self.copyVerifiedBytes = written; self.copyTotal = finalTotal; self.copyRate = 0; self.copyDuration = duration; self.stoppingCopy = false; self.copyTimer?.invalidate(); self.copyTimer = nil; self.copyControl = nil; self.busy = false; self.failed = !success; self.copiedCount = copied; self.skippedCount = skipped; self.status = success ? "Kopiervorgang abgeschlossen" : "Auftrag unterbrochen"; self.info = result; if success { self.progress = 1; self.remainingCount = 0; do { try self.fm.removeItem(at: self.copyCheckpoint); self.pendingCopy = nil } catch { self.info += " · Wiederaufnahmedatei konnte nicht entfernt werden"; self.failed = true; self.status = "Kopie beendet · Auftragsstatus nicht bereinigt" } }; self.onCopyRecord?(Record(name: "File Explorer", result: result, log: url.path, written: written, duration: duration, succeeded: success && self.pendingCopy == nil)); self.refreshBoth() }
+            DispatchQueue.main.async { defer { withExtendedLifetime(lease) {} }; guard let self else { return }; self.copyBytes = finalBytes; self.copyVerifiedBytes = written; self.copyTotal = finalTotal; self.copyRate = 0; self.copyDuration = duration; self.stoppingCopy = false; self.copyTimer?.invalidate(); self.copyTimer = nil; self.copyControl = nil; self.busy = false; self.failed = !success; self.copiedCount = copied; self.skippedCount = skipped; self.status = success ? "Kopiervorgang abgeschlossen" : "Auftrag unterbrochen"; self.info = result; if success { self.progress = 1; self.remainingCount = 0; do { try self.fm.removeItem(at: self.copyCheckpoint); self.pendingCopy = nil } catch { self.info += " · Wiederaufnahmedatei konnte nicht entfernt werden"; self.failed = true; self.status = "Kopie beendet · Auftragsstatus nicht bereinigt" } }; self.onCopyRecord?(Record(name: "File Explorer", result: result, log: url.path, written: written, duration: duration, succeeded: success && self.pendingCopy == nil)); self.refreshBoth() }
         }
     }
 

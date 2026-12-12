@@ -1,0 +1,7 @@
+CardCopy 7.0 RC1 – Lizenzentwurf / Draft license
+Entwickler / Developer: Boxi (Arbeitsname / working name)
+
+Nur für private Tests freigegeben. Keine öffentliche Weiterverbreitung dieser Beta ohne Zustimmung des Rechteinhabers. Die endgültige Freeware-Lizenz ist noch festzulegen. Vor öffentlicher Freigabe müssen Name, Rechte und Anbieterangaben geklärt werden.
+Die Software ist eine Testversion. Originaldateien und unabhängige Backups behalten. Gesetzliche Haftungsansprüche bleiben unberührt. Keine Einschränkung zwingender gesetzlicher Rechte.
+
+Private testing only. No public redistribution of this beta without the rights holder’s permission. Final freeware terms are pending. Keep originals and independent backups. Mandatory statutory rights and liability remain unaffected.

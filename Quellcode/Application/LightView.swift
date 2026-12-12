@@ -1,3 +1,5 @@
+import CardCopyKit
+import Combine
 import SwiftUI
 import QuickLook
 import Quartz
@@ -7,467 +9,6 @@ import CryptoKit
 import IOKit.pwr_mgt
 import UniformTypeIdentifiers
 import UserNotifications
-
-enum CopyOutcome {
-    case success, cancelled, failed
-    var title: String {
-        switch self {
-        case .success: return "Kopiervorgang erfolgreich abgeschlossen"
-        case .cancelled: return "Kopiervorgang abgebrochen"
-        case .failed: return "Kopiervorgang nicht erfolgreich abgeschlossen"
-        }
-    }
-    var icon: String {
-        switch self {
-        case .success: return "checkmark.circle.fill"
-        case .cancelled: return "pause.circle.fill"
-        case .failed: return "exclamationmark.triangle.fill"
-        }
-    }
-    var color: Color {
-        switch self {
-        case .success: return .green
-        case .cancelled: return .orange
-        case .failed: return .red
-        }
-    }
-}
-
-@MainActor final class LightStore: ObservableObject {
-    @Published var sources: [String] = [] { didSet { UserDefaults.standard.set(sources, forKey: "lightSources") } }
-    @Published var target = "" { didSet { UserDefaults.standard.set(target, forKey: "lightTarget") } }
-    @Published var selection = Set<String>()
-    @Published var progress = ProgressInfo()
-    @Published var running = false
-    @Published var status = "Bereit"
-    @Published var outcome: CopyOutcome?
-    @Published var completionDetail = ""
-    @Published var showCompletion = false
-    @Published var saved: Job?
-    @Published var logURL: URL?
-    @Published var paused = false
-    @Published private(set) var notificationsEnabled = UserDefaults.standard.bool(forKey: "lightNotifications")
-    private var notificationTicket = UUID()
-    func setNotifications(_ enabled: Bool) {
-        let ticket = UUID(); notificationTicket = ticket
-        if !enabled { notificationsEnabled = false; UserDefaults.standard.set(false, forKey: "lightNotifications"); return }
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { [weak self] allowed, _ in
-            DispatchQueue.main.async {
-                guard let self, self.notificationTicket == ticket else { return }
-                self.notificationsEnabled = allowed; UserDefaults.standard.set(allowed, forKey: "lightNotifications")
-                if !allowed { self.status = "Mitteilungen nicht erlaubt – Systemeinstellungen prüfen" }
-            }
-        }
-    }
-    private func notify(_ record: Record) {
-        guard notificationsEnabled else { return }
-        let content = UNMutableNotificationContent()
-        content.title = L(record.succeeded == true ? "FileDuo – Kopieren abgeschlossen" : "FileDuo – Auftrag unterbrochen")
-        content.body = record.name + " · " + (L(record.succeeded == true ? "Erfolgreich" : "Details im Kopierprotokoll"))
-        let request = UNNotificationRequest(identifier: record.id.uuidString, content: content, trigger: nil)
-        UNUserNotificationCenter.current().add(request) { _ in }
-    }
-    @Published var filters = UserDefaults.standard.string(forKey: "lightFilters") ?? "" { didSet { UserDefaults.standard.set(filters, forKey: "lightFilters") } }
-    @Published var profiles: [LightProfile] = (try? JSONDecoder().decode([LightProfile].self, from: UserDefaults.standard.data(forKey: "lightProfiles") ?? Data())) ?? []
-    @Published var history: [Record] = (try? JSONDecoder().decode([Record].self, from: UserDefaults.standard.data(forKey: "lightHistory") ?? Data())) ?? []
-    func addHistory(_ record: Record) {
-        history.insert(record, at: 0); if history.count > 100 { history = Array(history.prefix(100)) }
-        if let data = try? JSONEncoder().encode(history) { UserDefaults.standard.set(data, forKey: "lightHistory") }
-        notify(record)
-    }
-    @Published private(set) var waiting: [QueuedCopy] = (try? JSONDecoder().decode([QueuedCopy].self, from: UserDefaults.standard.data(forKey: "lightQueue") ?? Data())) ?? []
-    @Published private(set) var previewRunning = false
-    @Published private(set) var previewText = ""
-    @Published private(set) var previewURL: URL?
-    private var previewControl: Control?
-    private func persistWaiting() { if let data = try? JSONEncoder().encode(waiting) { UserDefaults.standard.set(data, forKey: "lightQueue") } }
-    func queueNew() {
-        guard waiting.count < 50 else { status = "Maximal 50 vorgemerkte Aufträge"; return }
-        let source = NSOpenPanel(); source.canChooseDirectories = true; source.canChooseFiles = false; source.allowsMultipleSelection = true; source.prompt = L("Quellen übernehmen")
-        guard source.runModal() == .OK, !source.urls.isEmpty else { return }
-        let destination = NSOpenPanel(); destination.canChooseDirectories = true; destination.canChooseFiles = false; destination.prompt = L("Ziel übernehmen")
-        guard destination.runModal() == .OK, let dest = destination.url, let identity = mountIdentity(dest.path), !dest.path.hasPrefix("/Volumes/") || identity != mountIdentity("/") else { return }
-        var mounts: [String: String] = [:]
-        for url in source.urls { guard let mount = mountIdentity(url.path), !url.path.hasPrefix("/Volumes/") || mount != mountIdentity("/") else { return }; mounts[url.path] = mount }
-        waiting.append(QueuedCopy(sources: source.urls.map { $0.path }, target: dest.path, targetIdentity: identity, sourceMounts: mounts, filters: filters)); persistWaiting()
-    }
-    func removeWaiting(_ id: UUID) { waiting.removeAll { $0.id == id }; persistWaiting() }
-    func loadWaiting(_ item: QueuedCopy) {
-        guard !running, saved == nil, !previewRunning else { return }
-        guard mountIdentity(item.target) == item.targetIdentity,
-              item.sources.allSatisfy({ path in guard let expected = item.sourceMounts[path] else { return false }; return mountIdentity(path) == expected }) else { status = "Vorgemerktes Laufwerk nicht verbunden oder geändert"; return }
-        sources = item.sources; target = item.target; identity = item.targetIdentity; filters = item.filters; selection.removeAll(); status = "Vorgemerkter Auftrag geladen. Copy startet den Auftrag."
-    }
-    func stopPreview() { previewControl?.cancel() }
-    func previewJob() {
-        guard !running, saved == nil, !previewRunning, !sources.isEmpty, !target.isEmpty else { return }
-        guard let current = mountIdentity(target), identity == nil || current == identity else { previewText = "Ziel nicht verbunden oder geändert"; return }
-        var mounts: [String: String] = [:]
-        for path in sources { guard let m = mountIdentity(path), !path.hasPrefix("/Volumes/") || m != mountIdentity("/") else { previewText = "Quelle nicht verbunden: " + path; return }; mounts[path] = m }
-        var job = Job(); job.sources = sources; job.target = target; job.nasIdentity = current; job.sourceMounts = mounts; job.filters = filters
-        let snapshot = job, control = Control(), url = folder.appendingPathComponent(job.id.uuidString + ".preview.log")
-        previewControl = control; previewRunning = true; previewText = "Kopiervorschau wird ermittelt …"; previewURL = nil
-        DispatchQueue.global(qos: .utility).async { [weak self] in
-            var result: String
-            do {
-                guard FileManager.default.createFile(atPath: url.path, contents: nil) else { throw CopyFailure(detail: "Vorschauprotokoll nicht erstellbar") }
-                let handle = try FileHandle(forWritingTo: url); defer { try? handle.close() }
-                var logFailure: Error?
-                let engine = CopyEngine(snapshot, control, report: { _ in }, log: { line in
-                    do { try handle.write(contentsOf: Data((line + "\n").utf8)) } catch { logFailure = error; control.cancel() }
-                })
-                result = try engine.previewClassic(); if let logFailure { throw logFailure }; try handle.write(contentsOf: Data((result + "\n").utf8))
-            } catch { result = "Vorschau unvollständig: " + error.localizedDescription }
-            DispatchQueue.main.async { guard let self, self.previewControl === control else { return }; self.previewControl = nil; self.previewRunning = false; self.previewText = result; if FileManager.default.fileExists(atPath: url.path) { self.previewURL = url } }
-        }
-    }
-    private var startedAt: Date?
-    func saveProfile() {
-        guard !running, saved == nil, !sources.isEmpty, let identity, !target.isEmpty, mountIdentity(target) == identity else { return }
-        let alert = NSAlert(); alert.messageText = L("Kopierprofil speichern")
-        let field = NSTextField(string: L("Profil")); field.frame = NSRect(x: 0, y: 0, width: 260, height: 24); alert.accessoryView = field
-        alert.addButton(withTitle: L("Speichern")); alert.addButton(withTitle: L("Abbrechen")); alert.window.initialFirstResponder = field
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { return }
-        profiles.append(LightProfile(name: name, sources: sources, target: target, identity: identity, filters: filters)); persistProfiles()
-    }
-    func persistProfiles() { if let data = try? JSONEncoder().encode(profiles) { UserDefaults.standard.set(data, forKey: "lightProfiles") } }
-    func loadProfile(_ profile: LightProfile) {
-        guard !running, saved == nil else { return }
-        guard mountIdentity(profile.target) == profile.identity else { status = "Profillaufwerk nicht verbunden oder geändert"; return }
-        sources = profile.sources; target = profile.target; identity = profile.identity; filters = profile.filters; selection.removeAll(); status = "Profil geladen: " + profile.name
-    }
-    func removeProfile(_ id: UUID) { guard !running, saved == nil else { return }; profiles.removeAll { $0.id == id }; persistProfiles() }
-    private var token: Control?
-    private var progressTimer: Timer?
-    private var identity: String? { didSet { UserDefaults.standard.set(identity, forKey: "lightIdentity") } }
-    private var assertion: IOPMAssertionID = 0
-    private var awake = false
-    private let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("FolderCopyLight")
-    private var checkpoint: URL { folder.appendingPathComponent("recovery.json") }
-    init() {
-        sources = UserDefaults.standard.stringArray(forKey: "lightSources") ?? []; target = UserDefaults.standard.string(forKey: "lightTarget") ?? ""; identity = UserDefaults.standard.string(forKey: "lightIdentity")
-        do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            if FileManager.default.fileExists(atPath: checkpoint.path) {
-                let j = try JSONDecoder().decode(Job.self, from: Data(contentsOf: checkpoint))
-                saved = j; sources = j.sources; target = j.target; identity = j.nasIdentity
-                status = "Unterbrochener Auftrag gefunden."
-            }
-        } catch { status = "Auftragsstatus nicht lesbar: " + error.localizedDescription }
-    }
-    func pick(_ source: Bool) {
-        let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = source
-        if panel.runModal() == .OK {
-            if source { for u in panel.urls where !sources.contains(u.path) { sources.append(u.path) } }
-            else if let u = panel.url { target = u.path; identity = mountIdentity(u.path) }
-        }
-    }
-    func pasteSources(asTarget: Bool = false) {
-        guard !running, saved == nil else { return }
-        let board = NSPasteboard.general
-        let objects = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) ?? []
-        var urls = objects.compactMap { ($0 as? NSURL).map { $0 as URL } }
-        // Finder copies file URLs; copied text may instead contain one absolute path per line.
-        if urls.isEmpty, let text = board.string(forType: .string) {
-            for line in text.components(separatedBy: .newlines) where !line.isEmpty {
-                let raw = line.trimmingCharacters(in: .whitespacesAndNewlines)
-                let exact = (line as NSString).expandingTildeInPath
-                let trimmed = (raw as NSString).expandingTildeInPath
-                if exact.hasPrefix("/"), FileManager.default.fileExists(atPath: exact) {
-                    urls.append(URL(fileURLWithPath: exact))
-                } else if let url = URL(string: raw), url.isFileURL {
-                    urls.append(url)
-                } else if trimmed.hasPrefix("/") {
-                    urls.append(URL(fileURLWithPath: trimmed))
-                }
-            }
-        }
-        if asTarget {
-            guard urls.count == 1, let u = urls.first, u.isFileURL, let v = try? u.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]), v.isDirectory == true, v.isSymbolicLink != true, let mount = mountIdentity(u.path) else { status = "Bitte genau einen verfügbaren Zielordner kopieren."; return }
-            target = u.standardizedFileURL.path; identity = mount; status = "Zielordner eingefügt"; return
-        }
-        var known = Set(sources.map { URL(fileURLWithPath: $0).standardizedFileURL.path })
-        var added = 0; var invalid = 0; var duplicate = 0
-        for url in urls {
-            guard url.isFileURL else { invalid += 1; continue }
-            let u = url.standardizedFileURL
-            guard u.path != "/", let v = try? u.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]), v.isDirectory == true, v.isSymbolicLink != true else { invalid += 1; continue }
-            guard known.insert(u.path).inserted else { duplicate += 1; continue }
-            sources.append(u.path); added += 1
-        }
-        if urls.isEmpty { status = "Keine Ordner in der Zwischenablage. Im Finder Ordner kopieren oder absolute Pfade (je Zeile ein Pfad) kopieren." }
-        else { status = "\(added) Ordner hinzugefügt · \(duplicate) bereits vorhanden · \(invalid) ungültig" }
-    }
-    func remove() { guard !running, saved == nil else { return }; sources.removeAll { selection.contains($0) }; selection.removeAll() }
-    func clearTarget() { guard !running, saved == nil else { return }; target = ""; identity = nil; status = "Ziel aus Auftrag entfernt" }
-
-    func discard() {
-        do { if FileManager.default.fileExists(atPath: checkpoint.path) { try FileManager.default.removeItem(at: checkpoint) }; saved = nil; status = "Auftrag verworfen. Teilkopien bleiben erhalten." }
-        catch { status = error.localizedDescription }
-    }
-    func start() {
-        guard !running, !previewRunning, !sources.isEmpty, !target.isEmpty else { return }
-        outcome = nil; completionDetail = ""; showCompletion = false
-        let recovering = saved != nil
-        var j = saved ?? Job(); j.sources = sources; j.target = target; j.mode = "Ergänzen"; j.verify = true; j.retries = 2; if !recovering { j.filters = filters }
-        guard let current = mountIdentity(target), !target.hasPrefix("/Volumes/") || current != mountIdentity("/"), identity == nil || identity == current else { status = "Ziel nicht verbunden oder geändert. Bitte ursprüngliches Laufwerk verbinden."; return }
-        j.nasIdentity = current; identity = current
-        if !recovering {
-            var mounts: [String: String] = [:]
-            for path in j.sources { guard let m = mountIdentity(path), !path.hasPrefix("/Volumes/") || m != mountIdentity("/") else { status = "Quelle nicht verbunden: " + path; return }; mounts[path] = m }
-            j.sourceMounts = mounts
-        } else if let mounts = j.sourceMounts, !j.sources.allSatisfy({ mountIdentity($0) == mounts[$0] }) { status = "Ursprüngliches Quelllaufwerk verbinden"; return }
-        do { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true); try JSONEncoder().encode(j).write(to: checkpoint, options: .atomic) }
-        catch { status = "Auftrag nicht speicherbar: " + error.localizedDescription; return }
-        let job = j; startedAt = Date(); saved = job; running = true; progress = ProgressInfo(); status = "Kopiervorgang läuft …"
-        let control = Control(); token = control
-        awake = IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleSystemSleep as CFString, IOPMAssertionLevel(kIOPMAssertionLevelOn), "FileDuo" as CFString, &assertion) == kIOReturnSuccess
-        let url = folder.appendingPathComponent(job.id.uuidString + ".log"); logURL = url
-        let mailbox = ProgressMailbox()
-        progressTimer?.invalidate()
-        // Main-run-loop timer consumes at most one snapshot; no per-file UI dispatch.
-        progressTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self = self, self.running, self.token === control, let p = mailbox.take() else { return }
-                self.progress = p
-            }
-        }
-        DispatchQueue.global(qos: .utility).async { [weak self] in
-            if !FileManager.default.fileExists(atPath: url.path) { _ = FileManager.default.createFile(atPath: url.path, contents: nil) }
-            let handle = try? FileHandle(forWritingTo: url); _ = try? handle?.seekToEnd()
-            let writer: (String) -> Void = { text in autoreleasepool { try? handle?.write(contentsOf: Data((text + "\n").utf8)) } }
-            let engine = CopyEngine(job, control, recovering: recovering, report: { p in mailbox.put(p) }, log: writer)
-            let result: String; let success: Bool
-            do { result = try engine.run(); success = engine.errors == 0 }
-            catch { result = error.localizedDescription; success = false }
-            writer(result); try? handle?.close()
-            DispatchQueue.main.async { if let p = mailbox.take() { self?.progress = p }; self?.finish(result, success: success, cancelled: control.stopped) }
-        }
-    }
-    func togglePause() { guard running else { return }; paused.toggle(); token?.pause(paused) }
-    func cancel() { token?.cancel(); status = "Unterbreche …" }
-    private func finish(_ result: String, success: Bool, cancelled: Bool) {
-        progressTimer?.invalidate(); progressTimer = nil
-        if awake { IOPMAssertionRelease(assertion); awake = false }; running = false; paused = false; token = nil; status = result
-        if success {
-            do { try FileManager.default.removeItem(at: checkpoint); saved = nil }
-            catch { status += " – Auftragsstatus konnte nicht entfernt werden." }
-        }
-        if success && saved == nil {
-            outcome = .success
-            completionDetail = status + "\nNeu kopierte Dateien wurden per SHA-256 geprüft. Vorhandene Dateien wurden ggf. übersprungen und nicht verifiziert."
-        } else if success {
-            outcome = .failed
-            completionDetail = "Dateikopie beendet, aber der Auftragsstatus konnte nicht bereinigt werden.\n" + status
-        } else {
-            outcome = cancelled ? .cancelled : .failed
-            completionDetail = status + "\nDer gespeicherte Auftrag kann fortgesetzt werden. Details stehen im Protokoll."
-        }
-        let record = Record(name: "File Transfer", result: status, log: logURL?.path ?? "", written: progress.verifiedBytes, duration: startedAt.map { Date().timeIntervalSince($0) }, succeeded: success && saved == nil)
-        addHistory(record)
-        startedAt = nil
-        showCompletion = true
-    }
-}
-
-
-enum AppSection: String, CaseIterable, Identifiable {
-    case light = "File Transfer"
-    case explorer = "File Explorer"
-    var id: String { rawValue }
-}
-
-enum AppAppearance: String, CaseIterable, Identifiable {
-    case system = "Automatisch"
-    case light = "Hell"
-    case dark = "Dunkel"
-    var id: String { rawValue }
-    var colorScheme: ColorScheme? {
-        switch self {
-        case .system: return nil
-        case .light: return .light
-        case .dark: return .dark
-        }
-    }
-}
-
-// Use the system Quick Look renderer in a window we can reliably toggle.
-@MainActor final class ExplorerPreview: ObservableObject {
-    private var window: NSPanel?
-    private var renderer: QLPreviewView?
-    private var urls: [URL] = []
-    private var index = 0
-    private(set) var sideLeft = true
-    var visible: Bool { window?.isVisible == true }
-    func step(_ delta: Int) -> URL? {
-        let next = index + delta
-        guard visible, urls.indices.contains(next) else { return nil }
-        index = next
-        let url = urls[index]
-        window?.title = "\(index + 1)/\(urls.count) · " + url.lastPathComponent
-        renderer?.previewItem = url as NSURL
-        renderer?.refreshPreviewItem()
-        return url
-    }
-    func openCurrent() { if urls.indices.contains(index) { NSWorkspace.shared.open(urls[index]) } }
-    func toggleFullScreen() { window?.toggleFullScreen(nil) }
-    func close() {
-        window?.orderOut(nil)
-        renderer?.previewItem = nil
-        renderer = nil
-        window?.contentView = nil
-        window = nil
-        urls = []
-    }
-    func open(_ url: URL, among ordered: [URL], left: Bool) {
-        close()
-        urls = ordered.contains(url) ? ordered : [url]
-        index = urls.firstIndex(of: url) ?? 0
-        sideLeft = left
-        let frame = NSRect(x: 0, y: 0, width: 820, height: 600)
-        guard let view = QLPreviewView(frame: frame, style: .normal) else { return }
-        let panel = NSPanel(contentRect: frame, styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
-        panel.isReleasedWhenClosed = false
-        panel.collectionBehavior.insert(.fullScreenPrimary)
-        panel.title = "\(index + 1)/\(urls.count) · " + url.lastPathComponent
-        panel.minSize = NSSize(width: 320, height: 240)
-        view.autoresizingMask = [.width, .height]
-        panel.contentView = view
-        renderer = view
-        window = panel
-        view.previewItem = url as NSURL
-        panel.center()
-        panel.makeKeyAndOrderFront(nil)
-        view.refreshPreviewItem()
-    }
-}
-@MainActor final class ExplorerIcons {
-    static let shared = ExplorerIcons()
-    private let cache = NSCache<NSString, NSImage>()
-    private init() { cache.countLimit = 512; cache.totalCostLimit = 16 * 1024 * 1024 }
-    func icon(_ entry: ExplorerEntry) -> NSImage {
-        let key = entry.url.path as NSString
-        if let image = cache.object(forKey: key) { return image }
-        let image = NSWorkspace.shared.icon(forFile: entry.url.path)
-        cache.setObject(image, forKey: key, cost: 32768); return image
-    }
-}
-struct WindowFrameSaver: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView { let view = NSView(); DispatchQueue.main.async { view.window?.setFrameAutosaveName("FolderCopyLight.MainWindow") }; return view }
-    func updateNSView(_ nsView: NSView, context: Context) {}
-}
-@MainActor struct ExplorerSearchSheet: View {
-    let root: String
-    let hidden: Bool
-    let openParent: (URL) -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var query = ""
-    @State private var extensionFilter = ""
-    @State private var recursive = true
-    @State private var results: [URL] = []
-    @State private var running = false
-    @State private var message = "Suchbegriff oder Dateiendung eingeben."
-    @State private var control: Control?
-    private func start() {
-        guard !running else { return }
-        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let types = Set(extensionFilter.lowercased().split(separator: ",").map { $0.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "."))) }.filter { !$0.isEmpty })
-        guard !text.isEmpty || !types.isEmpty else { return }
-        let token = Control(); control = token; running = true; results = []; message = "Suche …"
-        let includeHidden = hidden, descend = recursive, base = root
-        DispatchQueue.global(qos: .utility).async {
-            var found: [URL] = []; var issues = 0; var limited = false
-            let keys: [URLResourceKey] = [.isSymbolicLinkKey, .isDirectoryKey]
-            let url = URL(fileURLWithPath: base)
-            var options: FileManager.DirectoryEnumerationOptions = includeHidden ? [] : [.skipsHiddenFiles]
-            if !descend { options.insert(.skipsSubdirectoryDescendants) }
-            if let identity = mountIdentity(base), (!base.hasPrefix("/Volumes/") || identity != mountIdentity("/")), let iterator = FileManager.default.enumerator(at: url, includingPropertiesForKeys: keys, options: options, errorHandler: { _,_ in issues += 1; return !token.stopped }) {
-                var visited = 0
-                while !token.stopped, let item = iterator.nextObject() as? URL {
-                    visited += 1
-                    if visited.isMultiple(of: 256), mountIdentity(base) != identity { issues += 1; break }
-                    autoreleasepool {
-                        guard let v = try? item.resourceValues(forKeys: Set(keys)) else { issues += 1; iterator.skipDescendants(); return }
-                        if v.isSymbolicLink == true { iterator.skipDescendants(); return }
-                        if (text.isEmpty || item.lastPathComponent.localizedCaseInsensitiveContains(text)) && (types.isEmpty || (v.isDirectory != true && types.contains(item.pathExtension.lowercased()))) { found.append(item) }
-                    }
-                    if found.count >= 2000 { limited = true; break }
-                }
-            } else { issues += 1 }
-            let final = found.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
-            let summary = "\(final.count) Treffer" + (limited ? " · Limit erreicht (2.000)" : "") + (issues > 0 ? " · \(issues) Lesefehler" : "") + (token.stopped ? " · abgebrochen" : "")
-            DispatchQueue.main.async { guard control === token else { return }; results = final; message = summary; running = false; control = nil }
-        }
-    }
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(L("Erweiterte Suche")).font(.title2.bold()); Text(root).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-            HStack { TextField(L("Name enthält …"), text: $query).onSubmit { start() }; TextField(L("Endungen: jpg, pdf"), text: $extensionFilter).onSubmit { start() } }.textFieldStyle(.roundedBorder)
-            HStack { Toggle(L("Unterordner durchsuchen"), isOn: $recursive); Spacer(); if running { Button(L("Abbrechen")) { control?.cancel() } } else { Button(L("Suchen")) { start() }.keyboardShortcut(.defaultAction) } }
-            List(results, id: \.path) { url in
-                HStack { VStack(alignment: .leading) { Text(url.lastPathComponent); Text(url.deletingLastPathComponent().path).font(.caption).foregroundStyle(.secondary).lineLimit(1) }; Spacer(); Button(L("Ordner öffnen")) { control?.cancel(); openParent(url); dismiss() }.buttonStyle(.borderless) }
-            }
-            HStack { if running { ProgressView().controlSize(.small) }; Text(L(message)).font(.caption); Spacer(); Button(L("Schließen")) { control?.cancel(); dismiss() } }
-        }.padding(20).frame(minWidth: 650, minHeight: 420).onDisappear { control?.cancel(); control = nil }
-    }
-}
-// Local, non-activating tooltip: no global macOS preference changes.
-@MainActor private final class ExplorerTooltip: ObservableObject {
-    private var pending: Task<Void, Never>?
-    private var panel: NSPanel?
-    func hover(_ inside: Bool, text: String) {
-        hide()
-        guard inside else { return }
-        pending = Task { @MainActor [weak self] in
-            do { try await Task.sleep(nanoseconds: 200_000_000) } catch { return }
-            guard !Task.isCancelled, NSApp.isActive else { return }
-            self?.show(text)
-        }
-    }
-    private func show(_ text: String) {
-        let mouse = NSEvent.mouseLocation
-        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) else { return }
-        let label = NSTextField(labelWithString: text)
-        label.font = .systemFont(ofSize: 11)
-        label.textColor = .labelColor
-        label.sizeToFit()
-        let size = NSSize(width: label.frame.width + 16, height: label.frame.height + 10)
-        let bounds = screen.visibleFrame
-        let x = max(bounds.minX, min(mouse.x + 12, bounds.maxX - size.width))
-        let y = max(bounds.minY, min(mouse.y - size.height - 18, bounds.maxY - size.height))
-        let window = NSPanel(contentRect: NSRect(origin: NSPoint(x: x, y: y), size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.level = .floating
-        window.hidesOnDeactivate = true
-        window.ignoresMouseEvents = true
-        window.hasShadow = true
-        window.backgroundColor = .windowBackgroundColor
-        label.frame.origin = NSPoint(x: 8, y: 5)
-        window.contentView?.addSubview(label)
-        panel = window
-        window.orderFrontRegardless()
-    }
-    func hide() {
-        pending?.cancel(); pending = nil
-        panel?.orderOut(nil); panel = nil
-    }
-}
-@MainActor private struct ExplorerFastHelp: ViewModifier {
-    let message: String
-    @StateObject private var tooltip = ExplorerTooltip()
-    func body(content: Content) -> some View {
-        content.accessibilityHint(Text(message))
-            .onHover { tooltip.hover($0, text: message) }
-            .onDisappear { tooltip.hide() }
-            .onChange(of: message) { _ in tooltip.hide() }
-            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in tooltip.hide() }
-    }
-}
-private extension View {
-    @MainActor func fastHelp(_ message: String) -> some View { modifier(ExplorerFastHelp(message: message)) }
-}
 
 @MainActor struct LightView: View {
     @State private var tabDragID: UUID?
@@ -481,10 +22,73 @@ private extension View {
     @State private var advancedSearchLeft: Bool? = nil
     @State private var advancedSearchShown = false
     @ObservedObject var store: LightStore
-    @StateObject private var explorer = ExplorerStore()
+    @ObservedObject var explorer: ExplorerStore
     @AppStorage(PilotLanguage.key) private var language = "de"
     @AppStorage("FolderCopyLight.Appearance") private var appearanceRaw = AppAppearance.system.rawValue
-    @State private var section: AppSection = .explorer
+    @ObservedObject var hostGate: HostGate
+    private var section: AppSection { hostGate.section }
+    private var cardBusy: Bool { hostGate.cardBusy }
+    @State private var cardVisited = false
+    private var activity: HostActivity { HostActivity(transferRunning: store.running, transferPreview: store.previewRunning, explorerBusy: explorer.busy, cardCopyBusy: cardBusy) }
+    @State private var foreignBusy = false
+    @State private var jobDetails = false
+    private var backgroundSection: AppSection? {
+        if activity.transferRunning || activity.transferPreview { return section == .light ? nil : .light }
+        if activity.explorerBusy { return section == .explorer ? nil : .explorer }
+        if activity.cardCopyBusy { return section == .cardCopy ? nil : .cardCopy }
+        return nil
+    }
+    private func pollExternalLock() {
+        guard !activity.hasWork else { if foreignBusy { foreignBusy = false }; return }
+        let lease = SuiteOperationLease.acquire()
+        let locked = lease == nil
+        if foreignBusy != locked { foreignBusy = locked }
+        withExtendedLifetime(lease) {}
+    }
+    @ViewBuilder private var backgroundJobDock: some View {
+        if let owner = backgroundSection {
+            let progress = owner == .light ? fraction : owner == .explorer ? explorer.progress : hostGate.cardStatus.fraction
+            let message = owner == .light ? (store.previewRunning ? store.previewText : store.progress.message) : owner == .explorer ? explorer.status : hostGate.cardStatus.status
+            let isPaused = (owner == .light && store.paused) || (owner == .cardCopy && hostGate.cardStatus.paused)
+            let safeProgress = progress.isFinite ? min(1, max(0, progress)) : 0
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Label(owner.rawValue + EN(" · Auftrag aktiv", " · Job active"), systemImage: "arrow.triangle.2.circlepath").font(.caption.weight(.medium))
+                    Spacer()
+                    if (owner == .light && store.running && store.progress.total > 0) || (owner == .explorer && explorer.copyRunning && explorer.copyTotal > 0) || (owner == .cardCopy && progress > 0) {
+                        Text("\(Int(safeProgress * 100)) %").font(.caption.monospacedDigit())
+                    }
+                    Button { jobDetails.toggle() } label: { Image(systemName: jobDetails ? "chevron.down" : "chevron.up") }.buttonStyle(.plain).help(EN("Auftragsdetails", "Job details"))
+                }
+                if (owner == .light && store.running && store.progress.total > 0) || (owner == .explorer && explorer.copyRunning && explorer.copyTotal > 0) || (owner == .cardCopy && progress > 0) {
+                    ProgressView(value: safeProgress).tint(isPaused ? Color.orange : Color.green)
+                } else { ProgressView().controlSize(.small) }
+                if jobDetails {
+                    Text(L(message)).font(.caption).lineLimit(2)
+                    if owner == .cardCopy {
+                        Text((hostGate.cardStatus.paused ? EN("Pause angefordert / pausiert", "Pause requested / paused") : hostGate.cardStatus.speed + " · " + EN("Restzeit: ", "Time remaining: ") + hostGate.cardStatus.eta)).font(.caption).foregroundStyle(.secondary)
+                    } else if owner == .explorer {
+                        Text(explorer.currentItem).font(.caption).lineLimit(1).truncationMode(.middle)
+                        if explorer.copyRunning && explorer.copyTotal > 0 {
+                            Text(ByteCountFormatter.string(fromByteCount: explorer.copyBytes, countStyle: .file) + " / " + ByteCountFormatter.string(fromByteCount: explorer.copyTotal, countStyle: .file) + EN(" verarbeitet", " processed")).font(.caption).foregroundStyle(.secondary)
+                        }
+                    } else if store.running && store.progress.total > 0 {
+                        Text(ByteCountFormatter.string(fromByteCount: store.progress.bytes, countStyle: .file) + " / " + ByteCountFormatter.string(fromByteCount: store.progress.total, countStyle: .file) + EN(" verarbeitet", " processed")).font(.caption).foregroundStyle(.secondary)
+                        Text(store.progress.current).font(.caption).lineLimit(1).truncationMode(.middle)
+                    }
+                    Text(EN("Steuerung im jeweiligen Bereich.", "Controls are in the corresponding workspace.")).font(.caption).foregroundStyle(.secondary)
+                }
+            }.padding(10).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+        } else if foreignBusy {
+            Label(EN("Anderer Auftrag aktiv oder Auftragssperre nicht verfügbar.", "Another job is active or the operation lock is unavailable."), systemImage: "lock.shield").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+    private var sectionSelection: Binding<AppSection> {
+        Binding(get: { section }, set: { next in
+            if next == .cardCopy { cardVisited = true }
+            hostGate.section = next
+        })
+    }
     @State private var details = true
     @State private var targetSelected = false
     @State private var pasteTarget = false
@@ -494,49 +98,150 @@ private extension View {
     @State private var leftSearch = ""
     @StateObject private var preview = ExplorerPreview()
     @State private var activeLeft = true
-    @State private var dragTicket: String = ""
-    @State private var dragPaths: [String] = []
-    @State private var dragMounts: [String: String] = [:]
-    @State private var dragLeft = true
-    private let internalDragType = "local.foldercopy.light.internal-copy"
-    private func dragProvider(_ entry: ExplorerEntry, left: Bool) -> NSItemProvider {
-        let provider = NSItemProvider()
-        guard !store.running, !explorer.busy, explorer.pendingCopy == nil,
-              (left ? explorer.leftLoaded : explorer.rightLoaded) == (left ? explorer.leftPath : explorer.rightPath) else { return provider }
-        let selected = left ? explorer.leftSelection : explorer.rightSelection
-        let paths = selected.contains(entry.url.path) ? Array(selected).sorted() : [entry.url.path]
-        var mounts: [String: String] = [:]
-        for path in paths { guard let mount = mountIdentity(path), !path.hasPrefix("/Volumes/") || mount != mountIdentity("/") else { return provider }; mounts[path] = mount }
-        let ticket = UUID().uuidString
-        dragTicket = ticket; dragPaths = paths; dragMounts = mounts; dragLeft = left
-        // Export the dragged file URL to other apps, without exposing the internal copy ticket.
-        if !entry.isDirectory {
-            provider.registerObject(entry.url as NSURL, visibility: .all)
+    @State private var leftAnchor: String?
+    @State private var rightAnchor: String?
+    @State private var leftLead: String?
+    @State private var rightLead: String?
+    private struct ScrollRequest: Equatable { let path: String; let id = UUID() }
+    @State private var leftScrollRequest: ScrollRequest?
+    @State private var rightScrollRequest: ScrollRequest?
+    private func selectRow(_ path: String, left: Bool, ordered: [ExplorerEntry], modifiers: NSEvent.ModifierFlags, scroll: Bool = false) {
+        activateFileRow(left: left)
+        let current = left ? explorer.leftSelection : explorer.rightSelection
+        let result = ExplorerSelectionPolicy.select(current, clicked: path, ordered: ordered,
+            anchor: left ? leftAnchor : rightAnchor, command: modifiers.contains(.command), shift: modifiers.contains(.shift))
+        if left {
+            if explorer.leftSelection != result.paths { explorer.leftSelection = result.paths }
+            leftAnchor = result.anchor; leftLead = result.lead
+            if scroll { leftScrollRequest = ScrollRequest(path: path) }
+        } else {
+            if explorer.rightSelection != result.paths { explorer.rightSelection = result.paths }
+            rightAnchor = result.anchor; rightLead = result.lead
+            if scroll { rightScrollRequest = ScrollRequest(path: path) }
         }
-        provider.registerDataRepresentation(forTypeIdentifier: internalDragType, visibility: .ownProcess) { completion in
-            completion(Data(ticket.utf8), nil); return nil
-        }
-        return provider
     }
-    private func acceptDrag(_ providers: [NSItemProvider], left: Bool) -> Bool {
-        guard !store.running, !explorer.busy, explorer.pendingCopy == nil, dragLeft != left,
-              let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(internalDragType) }) else { return false }
-        let destination = left ? explorer.leftPath : explorer.rightPath
-        guard (left ? explorer.leftLoaded : explorer.rightLoaded) == destination, let destinationMount = mountIdentity(destination) else { return false }
-        let ticket = dragTicket, paths = dragPaths, mounts = dragMounts
-        _ = provider.loadDataRepresentation(forTypeIdentifier: internalDragType) { data, _ in
-            guard let data, String(data: data, encoding: .utf8) == ticket else { return }
+    @StateObject private var dragContext = ExplorerDragContext()
+    private let internalDragType = "local.foldercopy.light.internal-copy"
+    private func dragFailed(_ detail: String) -> Bool {
+        explorer.failed = true; explorer.status = EN("Drag & Drop fehlgeschlagen", "Drag & Drop failed"); explorer.info = detail
+        return false
+    }
+    private func makeDrag(_ entry: ExplorerEntry, left: Bool) -> ExplorerRowDragPayload? {
+        guard section == .explorer, !store.running, !store.previewRunning, !cardBusy, !explorer.busy, explorer.pendingCopy == nil,
+              let pane = left ? explorer.leftLoaded : explorer.rightLoaded,
+              pane == (left ? explorer.leftPath : explorer.rightPath),
+              let mount = left ? explorer.leftMount : explorer.rightMount else {
+            _ = dragFailed(EN("Laufwerk nicht bereit oder anderer Auftrag aktiv.", "Volume not ready or another job active.")); return nil
+        }
+        let selected = left ? explorer.leftSelection : explorer.rightSelection
+        let paths = selected.contains(entry.url.path) ? previewEntries(left: left).filter { selected.contains($0.url.path) }.map { $0.url.path }.sorted() : [entry.url.path]
+        guard !paths.isEmpty else { return nil }
+        let session = ExplorerDragTicket(paths: paths, left: left, pane: pane, mount: mount)
+        dragContext.current = session
+        activeLeft = left
+        return ExplorerRowDragPayload(token: session.token, fileURL: !entry.isDirectory && paths.count == 1 ? entry.url : nil, icon: ExplorerIcons.shared.icon(entry))
+    }
+    private func finishDrag(_ token: String, accepted: Bool) {
+        // Do not discard an accepted token: the asynchronous identity checks are still running.
+        if dragContext.current?.token == token, !dragContext.claimed, !dragContext.transportPending { dragContext.current = nil }
+    }
+    private func acceptDrag(_ providers: [NSItemProvider], left: Bool, folder: ExplorerEntry? = nil) -> Bool {
+        guard !dragContext.claimed, !dragContext.transportPending,
+              let session = dragContext.current, let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(internalDragType) }) else { return false }
+        dragContext.transportPending = true
+        let option = NSEvent.modifierFlags.contains(.option)
+        _ = provider.loadDataRepresentation(forTypeIdentifier: internalDragType) { data, error in
             DispatchQueue.main.async {
-                guard dragTicket == ticket, !store.running, !explorer.busy, explorer.pendingCopy == nil,
-                      (left ? explorer.leftPath : explorer.rightPath) == destination,
-                      (left ? explorer.leftLoaded : explorer.rightLoaded) == destination,
-                      mountIdentity(destination) == destinationMount,
-                      paths.allSatisfy({ mountIdentity($0) == mounts[$0] }) else { return }
-                dragTicket = ""; dragPaths = []; dragMounts = [:]
-                explorer.startCopy(paths: paths, destinationLeft: left)
+                guard dragContext.current === session else { return }
+                guard let data, let token = String(data: data, encoding: .utf8), token == session.token else {
+                    dragContext.current = nil; _ = dragFailed(error?.localizedDescription ?? EN("Ungültiger Drag-Auftrag", "Invalid drag request")); return
+                }
+                dragContext.transportPending = false
+                if !acceptToken(token, left: left, folder: folder, option: option, headerCopy: true) { dragContext.current = nil }
             }
         }
         return true
+    }
+    private func acceptToken(_ token: String, left: Bool, folder: ExplorerEntry?, option: Bool, headerCopy: Bool = false) -> Bool {
+        guard let session = dragContext.current, session.token == token, !dragContext.claimed else { return false }
+        guard section == .explorer, !cardBusy, !store.running, !store.previewRunning, !explorer.busy, explorer.pendingCopy == nil else {
+            return dragFailed(EN("Anderer Auftrag aktiv oder Wiederaufnahme erforderlich.", "Another job is active or recovery is required."))
+        }
+        guard !headerCopy || session.sourceLeft != left else { return dragFailed(EN("Bitte einen Zielordner wählen.", "Choose a destination folder.")) }
+        let pane = left ? explorer.leftPath : explorer.rightPath
+        let destination = folder?.url ?? URL(fileURLWithPath: pane, isDirectory: true)
+        guard (left ? explorer.leftLoaded : explorer.rightLoaded) == pane,
+              let mount = left ? explorer.leftMount : explorer.rightMount,
+              folder == nil || (folder?.isDirectory == true && destination.deletingLastPathComponent().path == pane) else {
+            return dragFailed(EN("Zielordner nicht bereit oder inzwischen geändert.", "Destination not ready or changed."))
+        }
+        guard ExplorerNASDropPolicy.safePaneDrop(session.paths, target: destination.path) else {
+            return dragFailed(EN("Ungültiges Verschiebeziel (gleicher oder untergeordneter Ordner).", "Invalid move destination (same folder or descendant)."))
+        }
+        let copy = headerCopy || option
+        guard copy || session.sourceMount == mount else {
+            return dragFailed(EN("Verschieben zwischen verschiedenen Laufwerken nicht unterstützt. Mit ⌥ kopieren; Quellen bleiben erhalten.", "Moving across volumes is not supported. Hold Option to copy; sources are retained."))
+        }
+        dragContext.claimed = true
+        explorer.failed = false; explorer.status = EN("Drag & Drop wird geprüft …", "Checking drag & drop …"); explorer.info = EN("Quelle und Ziel werden geprüft.", "Checking source and destination.")
+        session.prepare(destination: destination, mount: mount) { result in
+            DispatchQueue.main.async {
+                guard dragContext.current === session else { return }
+                dragContext.current = nil
+                guard section == .explorer, !cardBusy, !store.running, !store.previewRunning, !explorer.busy, explorer.pendingCopy == nil,
+                      (left ? explorer.leftPath : explorer.rightPath) == pane,
+                      (left ? explorer.leftLoaded : explorer.rightLoaded) == pane,
+                      (session.sourceLeft ? explorer.leftLoaded : explorer.rightLoaded) == session.sourcePane else {
+                    _ = dragFailed(EN("Ansicht oder Auftragsstatus geändert. Nichts verschoben.", "View or job status changed. Nothing moved.")); return
+                }
+                switch result {
+                case .failure(let error): _ = dragFailed(error.localizedDescription)
+                case .success(let prepared):
+                    if copy { explorer.startCopy(paths: session.paths, destinationLeft: left, folder: folder?.url) }
+                    else { explorer.moveDropped(paths: session.paths, destination: destination, left: left, expectedMount: prepared.mount, sourceIDs: prepared.sourceIDs, targetID: prepared.targetID) }
+                }
+            }
+        }
+        return true
+    }
+    private func paneDropSurface(left: Bool, tint: Color, loaded: String?, path: String) -> some View {
+        ExplorerNativePaneDrop(path: path, type: internalDragType, tint: tint,
+            enabled: loaded == path && !explorer.busy && !store.running && !store.previewRunning && !cardBusy && explorer.pendingCopy == nil,
+            acceptsToken: { token in
+                guard section == .explorer, let session = dragContext.current, session.token == token,
+                      !dragContext.claimed, !dragContext.transportPending else { return false }
+                return session.sourcePane != path
+            }, drop: { token, option in acceptToken(token, left: left, folder: nil, option: option) })
+            .frame(maxWidth: .infinity)
+    }
+    private func rowSurface(_ entry: ExplorerEntry, left: Bool, ordered: [ExplorerEntry], tint: Color, loaded: String?, path: String, grid: Bool = false) -> some View {
+        ExplorerNativeRow(path: entry.url.path, type: internalDragType, isFolder: entry.isDirectory, tint: tint, grid: grid,
+            enabled: !explorer.busy && loaded == path,
+            selected: { (left ? explorer.leftSelection : explorer.rightSelection).contains(entry.url.path) },
+            select: { flags in selectRow(entry.url.path, left: left, ordered: ordered, modifiers: flags) },
+            open: { activeLeft = left; explorer.open(entry, left: left) },
+            beginDrag: { makeDrag(entry, left: left) }, finishDrag: { finishDrag($0, accepted: $1) },
+            acceptsToken: { token in section == .explorer && !explorer.busy && dragContext.current?.token == token && !dragContext.claimed },
+            drop: { token, option in acceptToken(token, left: left, folder: entry, option: option) },
+            menuCommands: { rowMenu(entry, left: left, ordered: ordered, loaded: loaded, path: path) })
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+    private func rowMenu(_ entry: ExplorerEntry, left: Bool, ordered: [ExplorerEntry], loaded: String?, path: String) -> [ExplorerRowMenuCommand] {
+        let mutable = !store.running && !explorer.busy && loaded == path
+        return [
+            ExplorerRowMenuCommand(title: L("Öffnen"), action: { explorer.open(entry, left: left) }),
+            ExplorerRowMenuCommand(title: L("Umbenennen"), enabled: mutable, action: { beginRename(entry, left: left) }),
+            ExplorerRowMenuCommand(title: L("Pfad kopieren"), action: { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(entry.url.path, forType: .string) }),
+            ExplorerRowMenuCommand(title: L("Vorschau"), action: { preview.open(entry.url, among: ordered.map { $0.url }, left: left) }),
+            ExplorerRowMenuCommand(title: L("Informationen"), action: { let a = NSAlert(); a.messageText = entry.name; a.informativeText = entry.url.path + EN("\nGröße: ", "\nSize: ") + entry.sizeText + EN("\nGeändert: ", "\nModified: ") + entry.modifiedText; a.runModal() }),
+            ExplorerRowMenuCommand(title: L("Im Finder zeigen"), action: { NSWorkspace.shared.activateFileViewerSelecting([entry.url]) }),
+            ExplorerRowMenuCommand(title: "", separator: true),
+            ExplorerRowMenuCommand(title: L("In Papierkorb verschieben"), enabled: mutable, action: {
+                activeLeft = left
+                let selected = left ? explorer.leftSelection : explorer.rightSelection
+                explorer.trash(selected.contains(entry.url.path) ? selected : [entry.url.path], left: left)
+            })
+        ]
     }
     @State private var folderDraftPath: String? = nil
     @State private var folderDraftLeft = true
@@ -547,6 +252,15 @@ private extension View {
     @State private var renameName = ""
     @State private var renameIdentity = ""
     @FocusState private var renameFocused: Bool
+    // A row click explicitly activates its pane and ends a stale field editor.
+    // Never resign an editor belonging to an inline rename or folder draft.
+    private func activateFileRow(left: Bool) {
+        activeLeft = left
+        guard renameEntry == nil, folderDraftPath == nil,
+              let window = NSApp.keyWindow,
+              let editor = window.firstResponder as? NSTextView, editor.isFieldEditor else { return }
+        _ = window.makeFirstResponder(nil)
+    }
     private func cancelRename() { renameEntry = nil; renameFocused = false }
     private func beginRename(_ entry: ExplorerEntry, left: Bool) {
         let path = entry.url.deletingLastPathComponent().path
@@ -612,11 +326,19 @@ private extension View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             header
-            if section == .light {
-                lightArea
-            } else {
-                explorerArea
+            ZStack {
+                if section == .light { lightArea }
+                else if section == .explorer { explorerArea }
+                if cardVisited || section == .cardCopy {
+                    CardCopyTab(busy: $hostGate.cardBusy, language: language, visible: section == .cardCopy, startAllowed: !store.running && !store.previewRunning && !explorer.busy && !foreignBusy, onStatus: { if hostGate.cardStatus != $0 { hostGate.cardStatus = $0 } })
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .opacity(section == .cardCopy ? 1 : 0)
+                        .allowsHitTesting(section == .cardCopy)
+                        .accessibilityHidden(section != .cardCopy)
+                        .disabled(section != .cardCopy)
+                }
             }
+            backgroundJobDock
         }
         .padding(22)
         .frame(minWidth: 1120, minHeight: 720)
@@ -624,27 +346,49 @@ private extension View {
         .preferredColorScheme(appearance.colorScheme)
         .environment(\.locale, Locale(identifier: language == "en" ? "en" : "de"))
         .background(WindowFrameSaver())
-        .onChange(of: explorer.leftPath) { _ in if renameLeft { cancelRename() } }
-        .onChange(of: explorer.rightPath) { _ in if !renameLeft { cancelRename() } }
-        .onChange(of: section) { _ in cancelRename() }
+        .onReceive(Timer.publish(every: 4, tolerance: 1, on: .main, in: .common).autoconnect()) { _ in if NSApp.isActive { pollExternalLock() } }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in pollExternalLock(); if section == .explorer { explorer.refreshDrives() } }
+        .onChange(of: activity.hasWork) { active in if !active { jobDetails = false }; pollExternalLock() }
+        .onChange(of: explorer.leftPath) { _ in dragContext.current = nil; leftAnchor = nil; leftLead = nil; leftScrollRequest = nil; if renameLeft { cancelRename() } }
+        .onChange(of: explorer.rightPath) { _ in dragContext.current = nil; rightAnchor = nil; rightLead = nil; rightScrollRequest = nil; if !renameLeft { cancelRename() } }
+        .onChange(of: section) { next in cancelRename(); folderDraftPath = nil; preview.close(); dragContext.current = nil; explorer.setWorkspaceVisible(next == .explorer) }
         .onChange(of: explorer.showHidden) { _ in explorer.refreshBoth() }
         .onAppear {
-            explorer.onCopyRecord = { [weak store] record in store?.addHistory(record) }
+            if section == .cardCopy { cardVisited = true }
+            explorer.setWorkspaceVisible(section == .explorer)
+            pollExternalLock()
+            explorer.onCopyRecord = { [weak store = store] record in store?.addHistory(record) }
+            // Delayed callbacks must not start work after leaving their tab.
+            explorer.canStartMutation = { [weak store = store, weak hostGate = hostGate] in hostGate?.section == .explorer && hostGate?.cardBusy == false && store?.running == false && store?.previewRunning == false }
+            store.canStartWork = { [weak explorer = explorer, weak hostGate = hostGate] in hostGate?.section == .light && hostGate?.cardBusy == false && explorer?.busy == false }
             if pasteMonitor == nil {
                 pasteMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
                     let consumed = MainActor.assumeIsolated { () -> Bool in
                         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
                         let shortcutFlags = flags.intersection([.command, .control, .option, .shift])
-                        if preview.visible, shortcutFlags == .command, event.charactersIgnoringModifiers?.lowercased() == "o" { preview.openCurrent(); return true }
-                        if preview.visible, shortcutFlags == [.command, .control], event.charactersIgnoringModifiers?.lowercased() == "f" { preview.toggleFullScreen(); return true }
-                        if preview.visible, shortcutFlags.isEmpty, (event.keyCode == 49 || event.keyCode == 53) {
+                        if section == .explorer, preview.visible, shortcutFlags == .command, event.charactersIgnoringModifiers?.lowercased() == "o" { preview.openCurrent(); return true }
+                        if section == .explorer, preview.visible, shortcutFlags == [.command, .control], event.charactersIgnoringModifiers?.lowercased() == "f" { preview.toggleFullScreen(); return true }
+                        if section == .explorer, preview.visible, shortcutFlags.isEmpty, (event.keyCode == 49 || event.keyCode == 53) {
                             if !event.isARepeat { preview.close() }
                             return true
                         }
-                        if preview.visible, shortcutFlags.isEmpty, [123, 124, 125, 126].contains(event.keyCode) {
+                        if section == .explorer, preview.visible, shortcutFlags.isEmpty, [123, 124, 125, 126].contains(event.keyCode) {
                             if let url = preview.step(event.keyCode == 123 || event.keyCode == 126 ? -1 : 1) {
                                 if preview.sideLeft { explorer.leftSelection = [url.path] } else { explorer.rightSelection = [url.path] }
                             }
+                            return true
+                        }
+                        // Handle Command-Backspace explicitly before the generic shortcuts.
+                        if section == .explorer,
+                           ExplorerTrashShortcut.matches(keyCode: event.keyCode, characters: event.charactersIgnoringModifiers, commandOnly: shortcutFlags == .command) {
+                            guard let window = event.window ?? NSApp.keyWindow, window.isKeyWindow,
+                                  !advancedSearchShown, !favoritesShown, !explorer.busy, !store.running else { return false }
+                            let editing = window.firstResponder is NSTextView || window.firstResponder is NSTextField || renameEntry != nil || folderDraftPath != nil
+                            let selected = activeLeft ? explorer.leftSelection : explorer.rightSelection
+                            // Only visible selected entries in the active pane may be trashed.
+                            let visibleSelection = Set(previewEntries(left: activeLeft).map { $0.url.path }).intersection(selected)
+                            guard ExplorerTrashShortcut.permits(textEditing: editing, modal: NSApp.modalWindow != nil || window.attachedSheet != nil, preview: preview.visible, repeated: event.isARepeat, hasSelection: !visibleSelection.isEmpty) else { return false }
+                            explorer.trash(visibleSelection, left: activeLeft, confirm: false)
                             return true
                         }
                         if !advancedSearchShown, !favoritesShown, event.window?.isKeyWindow == true, section == .explorer, !explorer.busy, !store.running, !(event.window?.firstResponder is NSTextView), NSApp.modalWindow == nil {
@@ -653,7 +397,8 @@ private extension View {
                             let selected = activeLeft ? explorer.leftSelection : explorer.rightSelection
                             let entries = activeLeft ? explorer.leftEntries : explorer.rightEntries
                             let search = activeLeft ? leftSearch : rightSearch
-                            let items = entries.filter { selected.contains($0.url.path) }
+                            let needsItems = (mods == .command && (key == "c" || event.keyCode == 125)) || (mods.isEmpty && [36, 76].contains(event.keyCode))
+                            let items = needsItems ? explorer.selectedEntries(left: activeLeft) : []
                             if mods == .command || mods == .control {
                                 if key == "a" {
                                     let all = Set(entries.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }.map { $0.url.path })
@@ -661,7 +406,6 @@ private extension View {
                                 }
                             }
                             if mods == .command {
-                                if event.keyCode == 51 { explorer.trash(selected, left: activeLeft, confirm: false); return true }
                                 if key == "c", !items.isEmpty { NSPasteboard.general.clearContents(); NSPasteboard.general.writeObjects(items.map { $0.url as NSURL }); return true }
                                 if key == "v" { explorer.pasteFiles(left: activeLeft); return true }
                                 if key == "d" { explorer.duplicate(left: activeLeft); return true }
@@ -678,15 +422,12 @@ private extension View {
                             if mods == [.command, .shift], key == "." { explorer.showHidden.toggle(); return true }
                             if mods.isEmpty, event.keyCode == 49, let item = previewEntries(left: activeLeft).first(where: { selected.contains($0.url.path) }) { if !event.isARepeat { preview.open(item.url, among: previewEntries(left: activeLeft).map { $0.url }, left: activeLeft) }; return true }
                             if mods.isEmpty, [36, 76].contains(event.keyCode), items.count == 1 { if !event.isARepeat { beginRename(items[0], left: activeLeft) }; return true }
-                            if (activeLeft ? leftGrid : rightGrid), (mods.isEmpty || mods == .shift), [123, 124, 125, 126].contains(event.keyCode) {
+                            if (mods.isEmpty || mods == .shift),
+                               ((activeLeft ? leftGrid : rightGrid) ? [123, 124, 125, 126] : [125, 126]).contains(event.keyCode) {
                                 let ordered = previewEntries(left: activeLeft)
-                                if !ordered.isEmpty {
-                                    let previous = event.keyCode == 123 || event.keyCode == 126
-                                    let current = previous ? ordered.firstIndex(where: { selected.contains($0.url.path) }) : ordered.lastIndex(where: { selected.contains($0.url.path) })
-                                    let next = current.map { max(0, min(ordered.count - 1, $0 + (previous ? -1 : 1))) } ?? (previous ? ordered.count - 1 : 0)
-                                    var result = mods == .shift ? selected : Set<String>()
-                                    result.insert(ordered[next].url.path)
-                                    if activeLeft { explorer.leftSelection = result } else { explorer.rightSelection = result }
+                                let step = (event.keyCode == 123 || event.keyCode == 126) ? -1 : 1
+                                if let next = ExplorerSelectionPolicy.next(ordered, current: selected, lead: activeLeft ? leftLead : rightLead, step: step) {
+                                    selectRow(next, left: activeLeft, ordered: ordered, modifiers: mods, scroll: true)
                                 }
                                 return true
                             }
@@ -694,9 +435,9 @@ private extension View {
                                 let ordered = previewEntries(left: activeLeft)
                                 let start = ordered.firstIndex { selected.contains($0.url.path) }.map { $0 + 1 } ?? 0
                                 let match = ordered.dropFirst(start).first { $0.name.lowercased().hasPrefix(key) } ?? ordered.prefix(start).first { $0.name.lowercased().hasPrefix(key) }
-                                if let match { if activeLeft { explorer.leftSelection = [match.url.path] } else { explorer.rightSelection = [match.url.path] }; return true }
+                                if let match { selectRow(match.url.path, left: activeLeft, ordered: ordered, modifiers: [], scroll: true); return true }
                             }
-                            if mods.isEmpty, event.keyCode == 53 { if activeLeft { explorer.leftSelection.removeAll() } else { explorer.rightSelection.removeAll() }; return true }
+                            if mods.isEmpty, event.keyCode == 53 { if activeLeft { explorer.leftSelection.removeAll(); leftAnchor = nil; leftLead = nil } else { explorer.rightSelection.removeAll(); rightAnchor = nil; rightLead = nil }; return true }
                         }
                         guard event.window?.isKeyWindow == true, section == .light, !locked, event.charactersIgnoringModifiers?.lowercased() == "v", flags.intersection([.command, .control, .option, .shift]) == .command || flags.intersection([.command, .control, .option, .shift]) == .control else { return false }
                         store.pasteSources(asTarget: pasteTarget)
@@ -706,7 +447,10 @@ private extension View {
                 }
             }
         }
-        .onDisappear { preview.close(); if let monitor = pasteMonitor { NSEvent.removeMonitor(monitor); pasteMonitor = nil } }
+        .onDisappear {
+            store.canStartWork = { false }; explorer.canStartMutation = { false }
+            preview.close(); if let monitor = pasteMonitor { NSEvent.removeMonitor(monitor); pasteMonitor = nil }
+        }
         .sheet(isPresented: $favoritesShown) { FavoriteManager(store: explorer) }
         .sheet(isPresented: $advancedSearchShown) {
             let left = advancedSearchLeft ?? true
@@ -715,7 +459,7 @@ private extension View {
                 explorer.refresh(sideLeft: left, selectPath: url.path)
             }
         }
-        .alert(L(store.outcome?.title ?? "Kopiervorgang beendet"), isPresented: $store.showCompletion) {
+        .alert(L(store.outcome?.title ?? "Kopiervorgang beendet"), isPresented: Binding(get: { section == .light && store.showCompletion }, set: { store.showCompletion = $0 })) {
             Button("OK", role: .cancel) {}
             if let url = store.logURL { Button(L("Protokoll öffnen")) { NSWorkspace.shared.open(url) } }
         } message: { Text(L(store.completionDetail)) }
@@ -726,7 +470,7 @@ private extension View {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 48, height: 48)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("FileDuo").font(.title2.bold())
-                    Text("File Management & Transfer · 2.0 RC3").font(.caption).foregroundStyle(.secondary)
+                    Text("File Management & Transfer · 3.1").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Picker("", selection: $language) {
@@ -738,10 +482,10 @@ private extension View {
                     ForEach(AppAppearance.allCases) { style in Text(L(style.rawValue)).tag(style) }
                 }.pickerStyle(.menu).frame(width: 150)
             }
-            Picker(L("Ansicht"), selection: $section) {
+            Picker(L("Ansicht"), selection: sectionSelection) {
                 ForEach(AppSection.allCases) { mode in Text(mode.rawValue).tag(mode) }
-            }.labelsHidden().pickerStyle(.segmented).frame(width: 320)
-                .disabled(store.running || explorer.busy)
+            }.labelsHidden().pickerStyle(.segmented).frame(width: 405)
+                .fastHelp(EN("Zwischen File Transfer, File Explorer und CardCopy wechseln", "Switch between File Transfer, File Explorer and CardCopy"))
         }
     }
     private var lightArea: some View {
@@ -776,7 +520,7 @@ private extension View {
                             }
                         }
                         Button(L(store.previewRunning ? "Vorschau abbrechen" : "Kopiervorschau")) { if store.previewRunning { store.stopPreview() } else { store.previewJob() } }
-                            .disabled(!store.previewRunning && (locked || explorer.busy || store.sources.isEmpty || store.target.isEmpty))
+                            .disabled(!store.previewRunning && (locked || explorer.busy || cardBusy || foreignBusy || store.sources.isEmpty || store.target.isEmpty))
                         Menu(L("Kopierhistorie")) {
                             if store.history.isEmpty { Text(L("Keine Aufträge")) }
                             ForEach(store.history) { record in
@@ -821,9 +565,12 @@ private extension View {
     }
     private var explorerArea: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HSplitView {
-                explorerPane(title: L("Links"), tint: .blue, path: $explorer.leftPath, entries: explorer.leftEntries, selection: $explorer.leftSelection, sideLeft: true).frame(minWidth: 430)
-                explorerPane(title: L("Rechts"), tint: .green, path: $explorer.rightPath, entries: explorer.rightEntries, selection: $explorer.rightSelection, sideLeft: false).frame(minWidth: 430)
+            GeometryReader { geometry in
+                let paneWidth = max(0, (geometry.size.width - 8) / 2)
+                HStack(spacing: 8) {
+                    explorerPane(title: L("Links"), tint: .blue, path: $explorer.leftPath, entries: explorer.leftEntries, selection: $explorer.leftSelection, sideLeft: true).frame(width: paneWidth).clipped()
+                    explorerPane(title: L("Rechts"), tint: .green, path: $explorer.rightPath, entries: explorer.rightEntries, selection: $explorer.rightSelection, sideLeft: false).frame(width: paneWidth).clipped()
+                }
             }
             HStack(spacing: 12) {
                 explorerMetric(L("Ausgewählt"), value: "\(explorer.leftSelection.count + explorer.rightSelection.count)")
@@ -849,9 +596,9 @@ private extension View {
                     }
                     if !explorer.busy && !store.running && explorer.pendingCopy != nil {
                         if explorer.pendingCopy?.nasIdentity?.hasPrefix("smbfs:") == true { Button(L("NAS verbinden …")) { explorer.reconnectPendingNAS() } }
-                        Button(L("Fortsetzen")) { explorer.resumeCopy() }.disabled(explorer.cleanupPending)
+                        Button(L("Fortsetzen")) { explorer.resumeCopy() }.disabled(explorer.cleanupPending || cardBusy || store.previewRunning || foreignBusy)
                         Button { explorer.cleanInterruptedCopy() } label: { Label(L("Aufräumen"), systemImage: "trash") }
-                            .buttonStyle(.borderedProminent).tint(.orange)
+                            .buttonStyle(.borderedProminent).tint(.orange).disabled(cardBusy || store.previewRunning || foreignBusy)
                     }
                     if let log = explorer.copyLog, !explorer.busy { Button(L("Protokoll")) { NSWorkspace.shared.open(log) } }
                 }
@@ -897,7 +644,9 @@ private extension View {
         let tabs = left ? explorer.leftTabs : explorer.rightTabs
         guard !explorer.busy, let loaded, tabs.count < 20 else { return }
         if !tabs.contains(where: { $0.path == loaded }) { explorer.addTab(path: loaded, left: left); return }
+        let panelLease = SuiteOperationLease.acquire(); defer { withExtendedLifetime(panelLease) {} }
         let panel = NSOpenPanel()
+        panel.canCreateDirectories = panelLease != nil
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = false
         panel.directoryURL = URL(fileURLWithPath: loaded, isDirectory: true); panel.prompt = L("Tab öffnen")
         guard panel.runModal() == .OK, let url = panel.url else { return }
@@ -927,18 +676,21 @@ private extension View {
         let sizeBinding = sideLeft ? $leftSizeWidth : $rightSizeWidth
         let addedBinding = sideLeft ? $leftAddedWidth : $rightAddedWidth
         let modifiedBinding = sideLeft ? $leftModifiedWidth : $rightModifiedWidth
-        let sizeWidth = sizeBinding.wrappedValue
-        let addedWidth = addedBinding.wrappedValue
-        let modifiedWidth = modifiedBinding.wrappedValue
+        let sizeWidth = max(48, min(170, sizeBinding.wrappedValue))
+        let addedWidth = max(48, min(170, addedBinding.wrappedValue))
+        let modifiedWidth = max(48, min(170, modifiedBinding.wrappedValue))
         let measured = sideLeft ? explorer.leftMeasured : explorer.rightMeasured
         let measuring = sideLeft ? explorer.leftMeasure != nil : explorer.rightMeasure != nil
-        let selectedEntries = selection.wrappedValue.isEmpty ? [] : entries.filter { selection.wrappedValue.contains($0.url.path) }
+        let selectedEntries = explorer.selectedEntries(left: sideLeft)
         let selectedBytes = selectedEntries.compactMap { measured[$0.url.path] ?? $0.size }.reduce(Int64(0), +)
         let unknown = selectedEntries.filter { measured[$0.url.path] == nil && $0.size == nil }.count
+        let measureStatus = sideLeft ? explorer.leftMeasureStatus : explorer.rightMeasureStatus
+        let displayedMeasureStatus = measureStatus.isEmpty && selectedEntries.contains(where: { $0.isDirectory && measured[$0.id] != nil }) ? "Zwischengespeicherte Momentaufnahme" : measureStatus
 
         let visible = explorer.visibleEntries(left: sideLeft, query: search.wrappedValue, sort: sort.wrappedValue)
         return VStack(alignment: .leading, spacing: 0) {
             explorerHeader(title: title, tint: tint, left: sideLeft)
+                .onDrop(of: [internalDragType], isTargeted: nil) { providers in acceptDrag(providers, left: sideLeft) }
             if !tabs.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
@@ -1051,27 +803,42 @@ private extension View {
                     }.padding(6).background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
                 }
                 if grid.wrappedValue {
-                    ScrollView { LazyVGrid(columns: [GridItem(.adaptive(minimum: 88))]) {
+                    ScrollViewReader { proxy in
+                    GeometryReader { viewport in
+                    ScrollView {
+                    VStack(spacing: 0) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 88), spacing: 8)], spacing: 8) {
                         ForEach(visible, id: \.url.path) { entry in
                             VStack(spacing: 5) {
                                 if thumbnails.wrappedValue { ExplorerThumbnail(entry: entry, enabled: true).frame(width: 48, height: 48) }
                                 else { Image(nsImage: ExplorerIcons.shared.icon(entry)).resizable().frame(width: 32, height: 32) }
                                 if isRenaming(entry, left: sideLeft) { renameField() } else { Text(entry.name).font(.caption).lineLimit(2) }
+                                Color.clear.frame(height: 28)
+                            }.frame(maxWidth: .infinity, minHeight: 108, maxHeight: 108)
+                            .background(selection.wrappedValue.contains(entry.url.path) ? (activeLeft == sideLeft ? tint : Color.secondary).opacity(0.20) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+                            .overlay { if !isRenaming(entry, left: sideLeft) { rowSurface(entry, left: sideLeft, ordered: visible, tint: tint, loaded: loaded, path: path.wrappedValue, grid: true) } }
+                            .overlay(alignment: .bottom) {
                                 if selection.wrappedValue.contains(entry.url.path) && !isRenaming(entry, left: sideLeft) {
                                     Button { activeLeft = sideLeft; explorer.trash(selection.wrappedValue.contains(entry.url.path) ? selection.wrappedValue : [entry.url.path], left: sideLeft) } label: {
                                         Image(systemName: "trash.fill").font(.system(size: 17, weight: .semibold)).foregroundStyle(Color.red)
                                             .frame(width: 30, height: 28).background(Color.red.opacity(0.13), in: RoundedRectangle(cornerRadius: 7))
                                     }.buttonStyle(.borderless).disabled(store.running || loaded != path.wrappedValue).help(L("Alle ausgewählten Einträge in den Papierkorb verschieben"))
                                 }
-                            }.frame(maxWidth: .infinity, minHeight: 76)
-                            .background(selection.wrappedValue.contains(entry.url.path) ? (activeLeft == sideLeft ? tint : Color.secondary).opacity(0.20) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
-                            .contentShape(Rectangle())
-                            .onDrag { isRenaming(entry, left: sideLeft) ? NSItemProvider() : dragProvider(entry, left: sideLeft) }
-                            .onTapGesture(count: 2) { activeLeft = sideLeft; explorer.open(entry, left: sideLeft) }
-                            .contextMenu { Button(L("Öffnen")) { explorer.open(entry, left: sideLeft) }; Button(L("Umbenennen")) { beginRename(entry, left: sideLeft) }.disabled(store.running || loaded != path.wrappedValue); Button(L("Pfad kopieren")) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(entry.url.path, forType: .string) }; Button(L("Vorschau")) { preview.open(entry.url, among: visible.map { $0.url }, left: sideLeft) }; Button(L("Informationen")) { let a = NSAlert(); a.messageText = entry.name; a.informativeText = entry.url.path + EN("\nGröße: ", "\nSize: ") + entry.sizeText + EN("\nGeändert: ", "\nModified: ") + entry.modifiedText; a.runModal() }; Button(L("Im Finder zeigen")) { NSWorkspace.shared.activateFileViewerSelecting([entry.url]) }; Divider(); Button(L("In Papierkorb verschieben"), role: .destructive) { explorer.trash(selection.wrappedValue.contains(entry.url.path) ? selection.wrappedValue : [entry.url.path], left: sideLeft) }.disabled(store.running || loaded != path.wrappedValue) }
-                            .onTapGesture { activeLeft = sideLeft; if NSEvent.modifierFlags.contains(.command) { if selection.wrappedValue.contains(entry.url.path) { selection.wrappedValue.remove(entry.url.path) } else { selection.wrappedValue.insert(entry.url.path) } } else { selection.wrappedValue = [entry.url.path] } }
+                            }
+                            .accessibilityAddTraits(selection.wrappedValue.contains(entry.url.path) ? .isSelected : [])
+                            .accessibilityAction { selectRow(entry.url.path, left: sideLeft, ordered: visible, modifiers: []) }
+                            .id(entry.url.path)
                         }
-                    } }
+                    }
+                    paneDropSurface(left: sideLeft, tint: tint, loaded: loaded, path: path.wrappedValue)
+                        .frame(height: CGFloat(ExplorerNASDropPolicy.blankDropHeight(viewport: Double(viewport.size.height), itemCount: visible.count, columns: max(1, Int((viewport.size.width + 8) / 96)), rowHeight: 108, spacing: 8)))
+                    }
+                    }
+                    }
+                    .onChange(of: sideLeft ? leftScrollRequest : rightScrollRequest) { request in
+                        if let request { proxy.scrollTo(request.path) }
+                    }
+                    }
                 } else {
                 HStack(spacing: 10) {
                     sortHeader(.name, sort: sort, tint: tint).frame(maxWidth: .infinity, alignment: .leading)
@@ -1079,19 +846,32 @@ private extension View {
                     sortHeader(.added, sort: sort, tint: tint).frame(width: addedWidth, alignment: .leading).overlay(alignment: .leading) { ExplorerResizeHandle(width: addedBinding, maximum: max(48, min(170, 340 - sizeWidth - modifiedWidth))) }
                     sortHeader(.modified, sort: sort, tint: tint).frame(width: modifiedWidth, alignment: .leading).overlay(alignment: .leading) { ExplorerResizeHandle(width: modifiedBinding, maximum: max(48, min(170, 340 - sizeWidth - addedWidth))) }
                 }.font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal, 10)
-                List(selection: selection) {
+                ScrollViewReader { proxy in
+                GeometryReader { viewport in
+                ScrollView {
+                    VStack(spacing: 0) {
+                    LazyVStack(spacing: 0) {
                     ForEach(IndexedExplorerEntries(visible), id: \.element.url.path) { index, entry in
+                        let isSelected = selection.wrappedValue.contains(entry.id)
+                        let activeSelected = isSelected && activeLeft == sideLeft
+                        let rowText = activeSelected ? Color(nsColor: .alternateSelectedControlTextColor) : Color.primary
+                        let mutedText = activeSelected ? rowText.opacity(0.85) : Color.secondary
                         HStack(spacing: 10) {
                             Image(nsImage: ExplorerIcons.shared.icon(entry)).resizable().frame(width: 18, height: 18)
                             VStack(alignment: .leading, spacing: 2) {
                                 if isRenaming(entry, left: sideLeft) { renameField() } else { Text(entry.name).lineLimit(1) }
-                                Text(entry.modifiedText).font(.caption2).foregroundStyle(.secondary)
+                                Text(entry.modifiedText).font(.caption2).foregroundStyle(mutedText).lineLimit(1).truncationMode(.tail)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            Text(entry.sizeText).font(.caption).foregroundStyle(.secondary).frame(width: sizeWidth, alignment: .trailing)
-                            Text(entry.addedText).font(.caption).foregroundStyle(.secondary).lineLimit(1).frame(width: addedWidth, alignment: .leading).help(entry.addedText)
+                            Text(entry.sizeText).font(.caption).foregroundStyle(mutedText).lineLimit(1).frame(width: sizeWidth, alignment: .trailing)
+                            Text(entry.addedText).font(.caption).foregroundStyle(mutedText).lineLimit(1).frame(width: addedWidth, alignment: .leading).help(entry.addedText)
                             Text(entry.modifiedText).font(.caption).lineLimit(1).frame(width: modifiedWidth, alignment: .leading)
                         }
+                        .foregroundStyle(rowText)
+                        .padding(.horizontal, 10)
+                        .frame(height: 34)
+                        .contentShape(Rectangle())
+                        .overlay { if !isRenaming(entry, left: sideLeft) { rowSurface(entry, left: sideLeft, ordered: visible, tint: tint, loaded: loaded, path: path.wrappedValue) } }
                         .overlay(alignment: .center) {
                             if selection.wrappedValue.contains(entry.url.path) && !isRenaming(entry, left: sideLeft) {
                                 Button { activeLeft = sideLeft; explorer.trash(selection.wrappedValue.contains(entry.url.path) ? selection.wrappedValue : [entry.url.path], left: sideLeft) } label: {
@@ -1104,21 +884,26 @@ private extension View {
                                     .accessibilityLabel(L("Alle ausgewählten Einträge in den Papierkorb verschieben"))
                             }
                         }
-                        .tag(entry.url.path)
-                        .listRowBackground(index.isMultiple(of: 2) ? Color.clear : Color.primary.opacity(0.035))
-                        .contentShape(Rectangle())
-                        .onDrag { isRenaming(entry, left: sideLeft) ? NSItemProvider() : dragProvider(entry, left: sideLeft) }
-                            .onTapGesture(count: 2) { activeLeft = sideLeft; explorer.open(entry, left: sideLeft) }
-                            .contextMenu { Button(L("Öffnen")) { explorer.open(entry, left: sideLeft) }; Button(L("Umbenennen")) { beginRename(entry, left: sideLeft) }.disabled(store.running || loaded != path.wrappedValue); Button(L("Pfad kopieren")) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(entry.url.path, forType: .string) }; Button(L("Vorschau")) { preview.open(entry.url, among: visible.map { $0.url }, left: sideLeft) }; Button(L("Informationen")) { let a = NSAlert(); a.messageText = entry.name; a.informativeText = entry.url.path + EN("\nGröße: ", "\nSize: ") + entry.sizeText + EN("\nGeändert: ", "\nModified: ") + entry.modifiedText; a.runModal() }; Button(L("Im Finder zeigen")) { NSWorkspace.shared.activateFileViewerSelecting([entry.url]) }; Divider(); Button(L("In Papierkorb verschieben"), role: .destructive) { explorer.trash(selection.wrappedValue.contains(entry.url.path) ? selection.wrappedValue : [entry.url.path], left: sideLeft) }.disabled(store.running || loaded != path.wrappedValue) }
+                        .background(isSelected ? Color(nsColor: activeSelected ? .selectedContentBackgroundColor : .unemphasizedSelectedContentBackgroundColor) : (index.isMultiple(of: 2) ? Color.clear : Color.primary.opacity(0.035)))
+                        .id(entry.url.path)
+                        .accessibilityAddTraits(selection.wrappedValue.contains(entry.url.path) ? .isSelected : [])
+                        .accessibilityAction { selectRow(entry.url.path, left: sideLeft, ordered: visible, modifiers: []) }
+                    }
+                    }
+                    paneDropSurface(left: sideLeft, tint: tint, loaded: loaded, path: path.wrappedValue)
+                        .frame(height: CGFloat(ExplorerNASDropPolicy.blankDropHeight(viewport: Double(viewport.size.height), itemCount: visible.count)))
                     }
                 }
-                .listStyle(.plain)
-                .tint(activeLeft == sideLeft ? tint : Color.secondary)
+                }
+                .onChange(of: sideLeft ? leftScrollRequest : rightScrollRequest) { request in
+                    if let request { proxy.scrollTo(request.path) }
+                }
+                }
                 }
                 if inlinePreview.wrappedValue {
                     if loaded == path.wrappedValue, selectedEntries.count == 1, let entry = selectedEntries.first, !entry.isDirectory {
                         InlineFilePreview(url: entry.url).frame(height: 180).clipShape(RoundedRectangle(cornerRadius: 8))
-                    } else { Text(L("Eine Datei für die Vorschau auswählen")).font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 40) }
+                    } else { Text(L("Eine Datei für die Vorschau auswählen")).font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity).frame(height: 180) }
                 }
                 HStack(spacing: 8) {
                     if measuring || (sideLeft ? explorer.leftMeasureStatus : explorer.rightMeasureStatus).hasPrefix("Berechnung vorbereitet") {
@@ -1126,23 +911,22 @@ private extension View {
                     }
                     VStack(alignment: .leading, spacing: 3) {
                         Text(L("Gesamtgröße der Auswahl")).font(.caption).foregroundStyle(.secondary)
-                        Text(L(sideLeft ? explorer.leftMeasureStatus : explorer.rightMeasureStatus))
-                            .font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+                        Text(L(displayedMeasureStatus))
+                            .font(.caption2).foregroundStyle(.secondary).lineLimit(1).help(L(displayedMeasureStatus))
                     }
                     Spacer(minLength: 0)
                     VStack(alignment: .trailing, spacing: 2) {
                         Text(selection.wrappedValue.isEmpty ? "—" : ByteCountFormatter.string(fromByteCount: selectedBytes, countStyle: .file))
                             .font(.title3.bold().monospacedDigit()).foregroundStyle(tint)
-                        if unknown > 0 { Text(EN("\(unknown) Größen unbekannt · Teilsumme", "\(unknown) unknown sizes · subtotal")).font(.caption2).foregroundStyle(.secondary) }
+                        if unknown > 0 { Text(EN("\(unknown) Größen unbekannt · Teilsumme", "\(unknown) unknown sizes · subtotal")).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
                     }
-                }.padding(9).background(tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                }.frame(height: 40).padding(9).background(tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
                 if let used = sideLeft ? explorer.leftUsed : explorer.rightUsed { ProgressView(value: used).tint(tint).help(L("Belegter Speicherplatz")) }
                 Text(L(sideLeft ? explorer.leftSpace : explorer.rightSpace)).font(.caption).foregroundStyle(.secondary)
                 Text(EN("\(selection.wrappedValue.count) ausgewählt · \(visible.count) sichtbar", "\(selection.wrappedValue.count) selected · \(visible.count) visible")).font(.caption).foregroundStyle(.secondary)
             }
             .padding(12)
         }
-        .onDrop(of: [internalDragType], isTargeted: nil) { providers in acceptDrag(providers, left: sideLeft) }
         .onAppear { explorer.autoMeasure(left: sideLeft) }
         .onChange(of: selection.wrappedValue) { _ in explorer.autoMeasure(left: sideLeft) }
         .onDisappear { explorer.stopMeasurement(left: sideLeft) }
@@ -1189,7 +973,7 @@ private extension View {
                 .font(.headline).padding(.horizontal, 6).padding(.vertical, 3)
         }
         .buttonStyle(.borderedProminent).tint(tint)
-        .disabled(explorer.busy || explorer.pendingCopy != nil || store.running || (left ? explorer.leftSelection.isEmpty : explorer.rightSelection.isEmpty) || explorer.leftLoaded != explorer.leftPath || explorer.rightLoaded != explorer.rightPath)
+        .disabled(explorer.busy || explorer.pendingCopy != nil || store.running || store.previewRunning || cardBusy || foreignBusy || (left ? explorer.leftSelection.isEmpty : explorer.rightSelection.isEmpty) || explorer.leftLoaded != explorer.leftPath || explorer.rightLoaded != explorer.rightPath)
         .help(L(left ? "Auswahl von links nach rechts kopieren" : "Auswahl von rechts nach links kopieren"))
     }
     private var sourcesPanel: some View {
@@ -1265,7 +1049,7 @@ private extension View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled(!store.running && !ready)
+            .disabled(!store.running && (!ready || cardBusy || explorer.busy || foreignBusy || store.previewRunning))
             .keyboardShortcut(store.running ? .cancelAction : .defaultAction)
             .help(L(store.running ? "Kopiervorgang abbrechen" : (store.saved == nil ? "Kopiervorgang starten" : "Gespeicherten Auftrag fortsetzen")))
         }
@@ -1361,8 +1145,4 @@ private extension View {
     private func explorerMetric(_ title: String, value: String) -> some View {
         VStack(alignment: .leading, spacing: 4) { Text(title).font(.caption).foregroundStyle(.secondary); Text(value).font(.headline.monospacedDigit()) }.frame(maxWidth: .infinity, alignment: .leading).padding(10).background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
     }
-}
-@main @MainActor struct FileDuoApp: App {
-    @StateObject private var store = LightStore()
-    var body: some Scene { WindowGroup("FileDuo") { LightView(store: store) } }
 }
