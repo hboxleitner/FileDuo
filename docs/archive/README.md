@@ -1,0 +1,35 @@
+# Entwicklungsarchiv / Development archive
+
+Historische Versions- und Buildnotizen aus der Entwicklung von FolderCopy Light, FolderPilot und FileDuo. Die Originaldateien bleiben unverändert erhalten. Historische Hinweise sind keine aktuelle Installationsanleitung.
+
+Historical version and build notes, retained unchanged. For current instructions see the [project README](../../README.md) and [changelog](../../CHANGELOG.md).
+
+- [BUILD-FIX-B8.txt](BUILD-FIX-B8.txt)
+- [BUILD-FIX.txt](BUILD-FIX.txt)
+- [NEU-1.3.1.txt](NEU-1.3.1.txt)
+- [NEU-1.3.2.txt](NEU-1.3.2.txt)
+- [NEU-1.3.3.txt](NEU-1.3.3.txt)
+- [NEU-1.4.1.txt](NEU-1.4.1.txt)
+- [NEU-1.4.3.txt](NEU-1.4.3.txt)
+- [NEU-1.4.5.txt](NEU-1.4.5.txt)
+- [NEU-1.5.0-B2.txt](NEU-1.5.0-B2.txt)
+- [NEU-1.5.0-B3.txt](NEU-1.5.0-B3.txt)
+- [NEU-1.5.0.txt](NEU-1.5.0.txt)
+- [NEU-1.7.0-B1.txt](NEU-1.7.0-B1.txt)
+- [NEU-1.7.0-B10.txt](NEU-1.7.0-B10.txt)
+- [NEU-1.7.0-B11.txt](NEU-1.7.0-B11.txt)
+- [NEU-1.7.0-B12.txt](NEU-1.7.0-B12.txt)
+- [NEU-1.7.0-B13.txt](NEU-1.7.0-B13.txt)
+- [NEU-1.7.0-B14.txt](NEU-1.7.0-B14.txt)
+- [NEU-1.7.0-B15.txt](NEU-1.7.0-B15.txt)
+- [NEU-1.7.0-B16.txt](NEU-1.7.0-B16.txt)
+- [NEU-1.7.0-B2.txt](NEU-1.7.0-B2.txt)
+- [NEU-1.7.0-B3.txt](NEU-1.7.0-B3.txt)
+- [NEU-1.7.0-B4.txt](NEU-1.7.0-B4.txt)
+- [NEU-1.7.0-B5.txt](NEU-1.7.0-B5.txt)
+- [NEU-1.7.0-B6.txt](NEU-1.7.0-B6.txt)
+- [NEU-1.7.0-B7.txt](NEU-1.7.0-B7.txt)
+- [NEU-1.8.0-B1.txt](NEU-1.8.0-B1.txt)
+- [NEU-2.0-RC1.txt](NEU-2.0-RC1.txt)
+- [NEU-2.0-RC2.txt](NEU-2.0-RC2.txt)
+- [NEU-2.0-RC3.txt](NEU-2.0-RC3.txt)

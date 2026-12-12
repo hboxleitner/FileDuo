@@ -12,10 +12,13 @@
 
 **Pre-release / Vorabversion:** ad-hoc signed, not Apple-notarized. Use disposable test data first.
 
-
-
-
 Release candidate based on FolderCopy Light 1.8.0 B1 · macOS 13+ · Intel / Apple Silicon.
+
+## Projektstruktur / Repository layout
+
+- [Quellcode / Source](Quellcode/) · [Tests](Tests/)
+- [Versionshistorie / Changelog](CHANGELOG.md) · [Release notes](RELEASE.md)
+- [Archiv früherer Entwicklungsnotizen / Historical development notes](docs/archive/)
 
 ## Deutsch
 
@@ -39,7 +42,7 @@ Im Modus File Transfer können Quellen, Ziel und Filter gewählt und als Profile
 Freigaben über Laufwerke oder NAS verbinden auswählen; macOS übernimmt SMB-Anmeldung und Schlüsselbund. Tatsächlicher Einhängepfad ist maßgeblich (z. B. `/Volumes/share-1`). Die Lesbarkeitsanzeige ist ein Metadaten-/Zugriffstest, kein vollständiger Datentransfertest. Bei Unterbrechung wird der ursprüngliche Einhängepunkt benötigt. „NAS verbinden …“ im unterbrochenen Auftrag öffnet eine aus der SMB-Identität abgeleitete, von Zugangsdaten bereinigte Adresse oder den manuellen Dialog. Kein automatischer Wechsel auf einen anderen Einhängepunkt.
 
 ### Tests
-`Tests/Tests-ausführen.command` startet portable Tests und auf macOS zusätzlich echte Kopierkern-/POSIX-Tests in temporären Testverzeichnissen. `Tests/TESTPLAN.md` enthält manuelle NAS-, GUI- und Aufräumtests. RC2 wurde hier nur auf Linux syntaktisch und hinsichtlich portabler Modelle geprüft. Keine produktiven Daten für erste Tests verwenden. Details/Umfang: `NEU-1.8.0-B1.txt`.
+`Tests/Tests-ausführen.command` startet portable Tests und auf macOS zusätzlich echte Kopierkern-/POSIX-Tests in temporären Testverzeichnissen. `Tests/TESTPLAN.md` enthält manuelle NAS-, GUI- und Aufräumtests. RC2 wurde hier nur auf Linux syntaktisch und hinsichtlich portabler Modelle geprüft. Keine produktiven Daten für erste Tests verwenden. Details/Umfang: `docs/archive/NEU-1.8.0-B1.txt`.
 
 ## English
 
@@ -63,7 +66,7 @@ File Transfer offers a read-only forecast, saved profiles, and a persistent manu
 Use the mounted share's actual path, not just its server name. SMB login is handled by macOS, with optional Keychain credentials. A stopped NAS job offers an explicit reconnect action; the original mount identity/path is required. No credentials are embedded in reconnect URLs. A per-worker publication-method hint avoids repeatedly testing unsupported SMB calls. All methods remain exclusive; failures other than explicitly unsupported operations do not enable a weaker fallback.
 
 ### Testing and release
-Run `Tests/Tests-ausführen.command`; macOS also runs native engine and POSIX tests using disposable temporary directories. See `Tests/TESTPLAN.md` for real NAS disconnects, cleanup, timestamps and UI checks. Linux validation covers syntax and 27 portable Swift tests, not the native app or real SMB. `NEU-1.8.0-B1.txt` lists implemented features and known limitations. `RELEASE.md` documents the publication steps. The optional update checker requires a public GitHub owner/repository and an explicit Check action; it has no default endpoint and does not install updates.
+Run `Tests/Tests-ausführen.command`; macOS also runs native engine and POSIX tests using disposable temporary directories. See `Tests/TESTPLAN.md` for real NAS disconnects, cleanup, timestamps and UI checks. Linux validation covers syntax and 27 portable Swift tests, not the native app or real SMB. `docs/archive/NEU-1.8.0-B1.txt` lists implemented features and known limitations. `RELEASE.md` documents the publication steps. The optional update checker requires a public GitHub owner/repository and an explicit Check action; it has no default endpoint and does not install updates.
 
 ## Namenswechsel / Rename
 FileDuo 2.0 RC3 basiert auf FolderPilot 2.0 RC2 (Sprachumschaltung) und FolderCopy Light 1.8.0 B1. Bundle-ID, interne Einstellungsnamen, Application-Support-Pfade und temporäre Kopiernamen bleiben absichtlich gleich. Nicht beide Apps gleichzeitig verwenden, da sie dieselben Auftragsdaten nutzen. Vor dem Wechsel aktive Aufträge beenden und die vorherige App sichern. Die 1.8.0-Funktionsgrenzen gelten weiterhin.
@@ -76,7 +79,7 @@ FileDuo 2.0 RC3 is the renamed FolderPilot 2.0 RC2, based on FolderCopy Light 1.
 
 Use **DE / EN** beside Appearance to switch the interface language without restarting. The selection is saved; German is the default. Both modes, toolbars, menus, column labels, app-owned dialogs, tooltips and many live status/error messages use the same setting. Paths, filenames, stored job values and safety records are unchanged. Raw diagnostic logs, individual detailed error messages and macOS-owned Finder, SMB and Quick Look UI may remain in their original or system language. Dates and size formatting still follow system settings.
 
-RC2: `NEU-2.0-RC2.txt` documents the update. The existing copy engine and application icon are byte-for-byte unchanged. 27 portable Swift tests passed; the native macOS build and GUI language-switch tests remain outstanding.
+RC2: `docs/archive/NEU-2.0-RC2.txt` documents the update. The existing copy engine and application icon are byte-for-byte unchanged. 27 portable Swift tests passed; RC3 was subsequently built successfully as a universal macOS binary and the DMG was verified; comprehensive GUI and NAS regression tests remain outstanding.
 
 ## Lizenz / License
 Keine Open-Source-Lizenz festgelegt. Die Veröffentlichung des Quellcodes erteilt keine pauschale Nutzungslizenz. / No open-source license has been selected; public source availability does not grant a general license.

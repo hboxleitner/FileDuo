@@ -1,5 +1,5 @@
 AKTUELL / CURRENT: FileDuo 2.0 RC3
-Bitte zuerst README.md, NEU-2.0-RC3.txt, NEU-2.0-RC2.txt, NEU-2.0-RC1.txt und NEU-1.8.0-B1.txt lesen.
+Bitte zuerst README.md, docs/archive/NEU-2.0-RC3.txt, docs/archive/NEU-2.0-RC2.txt, docs/archive/NEU-2.0-RC1.txt und docs/archive/NEU-1.8.0-B1.txt lesen.
 Build: DMG-erstellen.command. Tests: Tests/Tests-ausführen.command.
 Historische Anleitungen folgen; aktuelle Angaben haben Vorrang.
 
@@ -58,8 +58,8 @@ Neu 1.4.7: Deutlicher Papierkorb mittig in ausgewählten Listenzeilen; automatis
 
 Neu 1.4.8: Umbenennen direkt im Dateinamen per Return/Enter oder Kontextmenü, in Listen- und Symbolansicht. Return bestätigt, Esc bricht ab. Exklusives Umbenennen ohne Überschreiben; Fehler erscheinen im Explorer.
 
-Neu 1.5.0: Testbuild mit gemeinsamem Kopierkern. Bitte NEU-1.5.0.txt lesen.
+Neu 1.5.0: Testbuild mit gemeinsamem Kopierkern. Bitte docs/archive/NEU-1.5.0.txt lesen.
 
-Testbuild 2: NEU-1.5.0-B2.txt lesen.
+Testbuild 2: docs/archive/NEU-1.5.0-B2.txt lesen.
 
-Testbuild 3: NEU-1.5.0-B3.txt lesen.
+Testbuild 3: docs/archive/NEU-1.5.0-B3.txt lesen.
