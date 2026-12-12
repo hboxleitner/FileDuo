@@ -1,0 +1,8 @@
+Distribution/
+.DS_Store
+*.dmg
+*.app
+*.log
+*.p12
+*.mobileprovision
+.env

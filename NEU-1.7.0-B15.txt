@@ -1,0 +1,7 @@
+B15 – Zweistufige Explorer-Kopiersteuerung
+- Anhalten fordert den kontrollierten Stopp an, ohne einen Dialog zu öffnen.
+- Nach Worker-Ende: Fortsetzen, Aufräumen (orange), Protokoll.
+- Aufräumen öffnet die bisherige Auswahl: Auftrag behalten / verwerfen / Abbrechen.
+- Abbrechen erhält den gespeicherten Auftrag.
+- Kopierkern, Aufräumsicherheit und Build-Fallback unverändert.
+- Native macOS-Prüfung ausstehend.

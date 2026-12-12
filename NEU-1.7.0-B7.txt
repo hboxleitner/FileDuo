@@ -1,0 +1,5 @@
+Testbuild 7 – Tabs und Tooltips
+- Tooltips der Explorer-Navigation und Tabs erscheinen nach 200 ms; keine globalen Einstellungen verändert.
+- Neuer Tab farblich hervorgehoben, Plus direkt nach letztem Tab.
+- Bei bereits vorhandenem aktuellem Pfad öffnet sich die Ordnerauswahl. Maximal 20 Tabs je Seite.
+- Kopierkern unverändert. Native macOS-Kompilierung und Hover-Test ausstehend.

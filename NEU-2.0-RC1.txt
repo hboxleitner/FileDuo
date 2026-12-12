@@ -1,0 +1,6 @@
+FolderPilot 2.0 RC1 – File Management & Transfer
+Basis: FolderCopy Light 1.8.0 B1.
+Neuer sichtbarer Name, File Transfer / File Explorer, Version, App-Bundle, ausführbare Datei, DMG-Name und Updateprüfung. Das bestehende Icon und Design bleiben erhalten.
+Kopierkern und Sicherheitsdaten unverändert. Bundle-ID local.foldercopy.light und interne Speicherpfade absichtlich unverändert, damit Einstellungen und Wiederaufnahme kompatibel bleiben. Nicht gleichzeitig mit der alten App betreiben.
+Keine neuen Kopierfunktionen in RC1; offene Punkte siehe NEU-1.8.0-B1.txt.
+Native macOS-/NAS-Tests und öffentliche Veröffentlichung stehen aus.

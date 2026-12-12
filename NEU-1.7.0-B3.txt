@@ -1,0 +1,1 @@
+Startansicht File Explorer. Zwei direkte Laufwerksbuttons für / und /Volumes je Seite. Pfad-Tabs mit Rahmen, Abstand und farblich hervorgehobenem geladenem Pfad. Bestehende Pfad-Tab-Logik unverändert. Kopierkern unverändert. Native macOS-Prüfung ausstehend.

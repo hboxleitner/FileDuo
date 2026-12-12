@@ -1,0 +1,1 @@
+Ordner zurück in beiden Explorer-Seiten. Quelle wählen und Ziel wählen; Papierkorb nur bei Auswahl, entfernt nur Auftragsreferenzen. Cmd+V und Ctrl+V im Light-Modus, Zielkarte anklicken für Ziel, Quellenbereich anklicken für Quellen. Kopierkern unverändert. Native Kompilierung und Tastaturtest auf Mac noch erforderlich.

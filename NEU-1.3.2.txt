@@ -1,0 +1,7 @@
+FolderCopy Light 1.3.2
+- Leerer Quellbereich mit Hinweis analog zum Ziel.
+- Listenspalten Name, Größe, Hinzugefügt am; Änderungsdatum bleibt unter dem Namen.
+- Hinzugefügt am verwendet das Dateisystem-Metadatum addedToDirectoryDate; unbekannte Werte werden als — angezeigt.
+- Ordnergrößen werden nicht rekursiv berechnet.
+- Direkter Eintrag zum übergeordneten Ordner in beiden Ansichten, außerhalb der kopierbaren Auswahl.
+- Kopierkern und Xcode-Build-Fix unverändert.

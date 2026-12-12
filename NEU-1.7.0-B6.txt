@@ -1,0 +1,2 @@
+Testbuild 6 – Werkzeugleiste
+HDD, Laufwerke, Neuer Tab als dezente Textbuttons. Suche oben, Pfadfeld darunter, klickbarer Pfad unter dem Pfadfeld. Copy kopiert den geladenen Pfad mit kurzer Kopiert-Rückmeldung. Kopierkern unverändert. Native macOS-Prüfung ausstehend.

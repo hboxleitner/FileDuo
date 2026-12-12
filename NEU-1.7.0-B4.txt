@@ -1,0 +1,1 @@
+⌘⌫: ohne Rückfrage in den Papierkorb; kein endgültiges Löschen. Klick und Kontextmenü behalten Rückfrage. Kopieren: Vorprüfung konkreter Quell- und Zielpfade vor Wiederaufnahmedatei. Kopieren in eigenen Unterordner bleibt gesperrt. Bestehende unterbrochene Aufträge gegebenenfalls verwerfen.

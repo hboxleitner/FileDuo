@@ -1,0 +1,6 @@
+1.7.0 B2
+- Ordnervergleich, Dateivergleich, Duplikatsuche und Ergebnisbereich entfernt.
+- Normale abwechselnde Zeilenhintergründe wiederhergestellt.
+- Pfad-Tabs, Laufwerksmenü, Papierkorb und Kopierkern unverändert.
+- SHA-256 beim Kopieren sowie Duplizieren (⌘D) bleiben erhalten.
+- Native macOS-Prüfung ausstehend.

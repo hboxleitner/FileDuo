@@ -1,0 +1,1 @@
+B8 Build-Fix 1: Swift-Quellcode unverändert. Signierte App wird vor DMG-Erstellung als ZIP gesichert. Bei fehlgeschlagener DMG-Prüfung alternativer diskutil-Image-Weg mit APFS und UDZO; abschließende Prüfung des eingebundenen App-Bundles. Keine defekte DMG wird veröffentlicht. App-ZIP ist nicht notarisiert. Native Prüfung erforderlich.

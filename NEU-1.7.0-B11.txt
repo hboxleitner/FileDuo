@@ -1,0 +1,13 @@
+FolderCopy Light 1.7.0 B11 — NAS Recovery & Cleanup Testbuild
+
+DE
+- Explorer-Aufräumen bietet Teilkopien entfernen und (für neue reguläre B11-Aufträge) Auftrag rückgängig machen. Letzteres prüft neu erstellte fertige Dateien per Dateikennung, Größe, Änderungsdatum und SHA-256 vor dem Entfernen. Bereits vorhandene, veränderte oder nicht zuordenbare Dateien bleiben erhalten. Nur leere, protokollierte neue Ordner werden per rmdir entfernt. Keine rekursive Löschung. Währenddessen keine anderen Programme im Ziel arbeiten lassen.
+- SMB-Direktkopien erhalten beim exklusiven Anlegen einen lokalen Eigentumsnachweis, wenn die Dateikennung verfügbar ist. Teilkopien werden nur bei passender Auftrags-ID, Laufwerksidentität, Pfad, Dateikennung und übereinstimmendem Präfix entfernt. Bei fehlendem Nachweis bleibt alles zur manuellen Prüfung erhalten. Vollständig geschriebene, noch nicht gegen die Quelle geprüfte Direktkopien bleiben im Teilkopien-Modus erhalten.
+- Wiederaufnahme: existierende Dateien werden gegen die Quelle geprüft; bei Größen-/SHA-256-Abweichungen wird unterbrochen, nicht überschrieben und nicht als erfolgreich übersprungen. Eine unvollständige sichtbare Direktkopie kann nach erfolgreichem Aufräumen erneut kopiert werden. Ein bereits vorher bestehendes, abweichendes Ziel kann daher auch die Wiederaufnahme blockieren; Konflikt manuell lösen.
+- Alte B10-Aufträge haben keinen vollständigen Datei-Eigentumsnachweis und können nicht vollständig rückgängig gemacht werden. Keine automatische Löschung sichtbarer Altdateien. Sonderkopien und Duplikataufträge sind von der vollständigen Rückgängig-Funktion ausgeschlossen. Der Auftrag bleibt nach Aufräumen gespeichert; erst prüfen, dann fortsetzen oder verwerfen.
+- Orangefarbener Aufräumen-Button und B8 DMG-Build-Fix bleiben erhalten. Keine neuen UI-Änderungen außerhalb der Aufräumfunktion.
+- Native macOS-/SMB-Prüfung ausstehend; erst mit Testdateien auf QNAP und Synology testen. Linux-Prüfungen sind keine macOS-Funktionstests.
+
+EN
+- Cleanup offers partial-file removal and, for new ordinary B11 Explorer jobs, rollback of journaled newly created unchanged files. File identity, size, timestamp and SHA-256 must match; only journaled empty directories are removed. No recursive deletion. Avoid concurrent destination changes.
+- Resume checks existing files against the source and stops on a conflict rather than silently skipping or overwriting it. Old jobs lack complete ownership records; visible old files require manual review. Cleanup retains the checkpoint until the user resumes or discards it. Native macOS and SMB testing pending.

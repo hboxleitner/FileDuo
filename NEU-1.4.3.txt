@@ -1,0 +1,6 @@
+FolderCopy Light 1.4.3
+- Spaltengrenzen in der Listenansicht mit der Maus ziehen. Breiten pro Seite gespeichert; Name nutzt den verbleibenden Platz.
+- Ordnergröße berechnen: ausgewählte Ordner rekursiv im Hintergrund messen, optional abbrechen. Auch per Kontextmenü.
+- Größen sind logische Dateigrößen (keine belegten Blöcke), inklusive versteckter Dateien, ohne symbolische Links. Nicht vollständig lesbare Ordner bleiben unbekannt.
+- Ergebnisse sind Momentaufnahmen; bei manueller Aktualisierung oder Navigation verworfen. Automatische Aktualisierung berechnet Größen nicht erneut.
+- Kopierkern unverändert. Swift-Syntax und Buildskript geprüft; nativer Mac-Build und Bedienung nicht getestet.

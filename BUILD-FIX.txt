@@ -1,0 +1,2 @@
+FolderCopy Light 1.3.0 – Build-Fix
+Vollständiges Xcode unter /Applications/Xcode.app wird bevorzugt. Keine systemweite Änderung. SwiftUI-Makroprüfung vor jeder Architektur. GUI und Kopiercode unverändert. Native Kompilierung nicht getestet.

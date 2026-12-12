@@ -1,0 +1,29 @@
+PASS: New job begins with exclusive rename
+PASS: Only explicit unsupported rename advances to hardlink
+PASS: Duplicate failure does not bypass hardlink
+PASS: Unsupported hardlink advances to exclusive creation
+PASS: No unsafe fourth publication method
+PASS: Reconnect/new worker resets cache
+PASS: SMB URL drops credentials
+PASS: SMB URL preserves escaped share name
+PASS: Local volumes are not SMB addresses
+PASS: No ambiguous server-only reconnect URL
+PASS: Legacy path tabs migrate
+PASS: Stable tab identities and independent history round trip
+PASS: Invalid stored history is reset safely
+PASS: Default date added descending, unknown last, folders mixed
+PASS: Ascending also keeps unknown dates last
+PASS: Indexed row collection preserves identities without extra tuple array
+PASS: English toolbar label
+PASS: German toolbar label
+PASS: English tooltip
+PASS: English safety dialog
+PASS: Paths stay unchanged
+PASS: Diagnostic prefix preserves path
+PASS: Copy summary translation
+PASS: Space summary translation
+PASS: Search summary translation
+PASS: Folder size summary translation
+PASS: Unknown system diagnostics stay verbatim
+27 portable tests passed.
+Native AppKit/Darwin/CryptoKit tests require macOS; not run.

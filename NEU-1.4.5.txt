@@ -1,0 +1,5 @@
+FolderCopy Light 1.4.5
+- Beide Explorer: Hinzugefügt am absteigend als Standard.
+- Quick Look: native QLPreviewView in eigenem Fenster; Leertaste öffnet und schließt, Esc schließt ebenfalls.
+- Kopierkern unverändert.
+- Nativer macOS-Test erforderlich.

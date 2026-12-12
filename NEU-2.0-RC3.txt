@@ -1,0 +1,5 @@
+FileDuo 2.0 RC3 – Two panels. One workflow.
+Finaler Produktname, technische Basis FolderPilot 2.0 RC2.
+App, Fenstertitel, Mitteilungen, Übersetzungen, DMG und Dokumentation angepasst.
+Bundle-ID, Spracheinstellung (historischer Schlüssel), Kopierkern, App-Icon und Wiederaufnahmedaten unverändert.
+GitHub-Veröffentlichung erst nach nativem Test und neuem Screenshot.

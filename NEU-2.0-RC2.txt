@@ -1,0 +1,12 @@
+FolderPilot 2.0 RC2 – DE / EN
+
+- Sprachumschalter neben Darstellung; gespeichert, Deutsch als Vorgabe.
+- Übersetzungen in PilotLanguage.swift, ohne Änderung gespeicherter Auftragswerte.
+- File Explorer, File Transfer, Menü-/Spaltenbeschriftungen, Tooltips, app-eigene Dialoge, Mitteilungen und häufige Statusmeldungen zweisprachig.
+- Rohprotokolle, einige technische Detailfehler und macOS-Systemdialoge bleiben in der Original-/Systemsprache. Formatierung von Datum und Größen folgt macOS.
+- Kopierkern, NAS-Methoden, Aufräumlogik, Bundle-ID und App-Icon unverändert.
+- Buildnummer 20002, Version 2.0.0, RC2-Buildname.
+- 27 portable Tests; native Kompilierung, unmittelbares Umschalten, Textbreiten und Tooltip-Verhalten auf macOS noch zu testen.
+- Noch keine Veröffentlichung auf GitHub.
+
+English: persistent DE/EN interface selection, bilingual app UI and tooltips, no changes to copy logic or stored jobs. Some low-level diagnostics and macOS-owned UI remain in their original/system language.

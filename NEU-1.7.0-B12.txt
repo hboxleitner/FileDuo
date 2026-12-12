@@ -1,0 +1,3 @@
+B12 – Aufräumen und Auftrag behalten / verwerfen
+Beide Optionen verwenden die vollständige B11-Aufräumlogik mit Identitäts- und Inhaltsprüfung. Bei Erfolg werden alte Eigentumsjournale zurückgesetzt. Bei Fehlern oder älteren Aufträgen ohne vollständigen Nachweis bleibt der Auftrag erhalten. Fortsetzen analysiert das Ziel erneut. Keine Änderung am Kopierkern.
+Native macOS-/NAS-Tests ausstehend.

@@ -1,0 +1,3 @@
+B16: Anhalten steht rechts vom aktuellen Dateipfad, der bei Platzmangel mittig gekürzt wird. Neuer Tab verwendet den gleichen automatischen Buttonstil und dieselbe Schriftgröße wie HDD/Laufwerke; farbiger Rahmen bleibt. Kopierkern und Aufräumlogik unverändert. Native GUI-Prüfung ausstehend.
+
+B16: Papierkorb in Listen- und Symbolansicht verschiebt die gesamte Auswahl der jeweiligen Explorer-Seite nach Bestätigung in den Papierkorb. Andere Seite bleibt unberührt. Keine endgültige Löschung als Ersatz.

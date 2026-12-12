@@ -1,0 +1,6 @@
+B13 – Standardsortierung und alte NAS-Markierungen
+- Beide Explorer-Seiten starten mit Hinzugefügt am, absteigend. Sortierungen gelten nur für die Sitzung; Spaltenbreiten und übrige Einstellungen bleiben erhalten. Fehlende Datumswerte stehen am Ende.
+- Alte NAS-Markierung: Ist der Zielpfad per lstat eindeutig nicht vorhanden und die Laufwerksidentität korrekt, wird nur die lokale Markierung samt Nachweis entfernt. Fremde Dateien und temporäre Dateien werden nicht gelöscht. Existierende reguläre Dateien mit identischem Inhalt werden nach SHA-256-Prüfung übersprungen; die alte Markierung und das Eigentum bleiben unverändert. Abweichende Dateien oder unklare Zugriffe bleiben gesperrt.
+- Eindeutige Konflikte werden nicht mehrfach wiederholt.
+- Aufräumen prüft zusätzlich eigene verwaiste Nachweise, wenn temporäre und sichtbare Datei nachweislich fehlen. Kein automatisches Löschen fremder Dateien oder unbekannter Altbestände. Die beiden B12-Aufräumoptionen bleiben erhalten.
+- NAS-Kopiermethoden unverändert. Native macOS-/SMB-Tests ausstehend.

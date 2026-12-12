@@ -1,0 +1,17 @@
+FolderCopy Light 1.5.0 – Unified Copy & Stability TESTBUILD
+Basis: 1.4.8. macOS 13+, Universal-Build auf dem Mac.
+
+Neu im Quellcode:
+- Explorer verwendet den blockweisen CopyEngine-Dateikopierer mit SHA-256, Teilkopien, exklusiver Veröffentlichung ohne Überschreiben und Ergänzen gleichnamiger Ordner.
+- Separater persistenter Explorer-Auftrag, Fortsetzen/Verwerfen, Abbrechen, Protokoll und Ruhezustands-Assertion. Verwerfen löscht keine Teilkopien. Bereits vorhandene Dateien werden übersprungen; sie gelten nicht automatisch als verifiziert.
+- Laufwerksidentität für Explorer-Quellen und Ziel; bei Abweichung Abbruch. NAS manuell wieder verbinden und dann fortsetzen. Identitätsprüfung ist kein Schutz vor sämtlichen Änderungen durch andere Prozesse.
+- Cmd+C/Cmd+V für Dateien; nur Kopieren, kein Löschen der Quelle.
+- Verschiebbare Fensterteilung, Markierung der aktiven Seite, Speicherplatzbalken, Speicherung von Sortierung und Fensterrahmen; bisherige Spaltenbreiten-Speicherung beibehalten.
+- Quick Look: Cmd+O Standardprogramm, Ctrl+Cmd+F Vollbild (native Funktion, noch ungetestet).
+- Klassischer Modus: Ausschlussmuster (Komma oder Zeilenumbruch), Pause/Fortsetzen. Vorhandener Ruhezustandsschutz bleibt aktiv.
+- Begrenzter Icon-Cache, stabile Datei-ID und weniger UI-Updates bei unveränderten Listen. Der 15-Sekunden-Scan bleibt bestehen.
+
+Nicht umgesetzt: Verschieben, Drag & Drop, Undo, Duplizieren, Mehrfach-Umbenennung, neue Tastaturnavigation, rekursive Suche/Typfilter, Zebra-Zeilen, Mehrziel-Fortschritt (keine Mehrziel-Funktion), Profile, Historie, zusätzlicher Zoom, Ordnergrößen-Cache, ereignisbasierte Aktualisierung und weitergehende RAM-/NAS-Optimierung. Kein automatischer NAS-Reconnect im Explorer. Keine neue Optimierung der Spaltenbreiten außer Erhalt der bisherigen Funktion.
+
+Prüfstatus: Swift-Parser, Bash-Syntax, Plist und ZIP geprüft. Keine native Kompilierung, keine Laufzeit- oder NAS-Tests in dieser Umgebung. Nicht für produktive Sicherungen freigegeben.
+Test zuerst mit entbehrlichen Testdateien: Einzeldatei, Ordner mit vorhandenen Dateien, Konflikte, Abbruch/Neustart/Fortsetzen, NAS-Trennung, SHA-256-Vergleich, Einfügen, Pause. Bei nicht unterstützter exklusiver Umbenennung soll der Auftrag fehlschlagen, nicht überschreiben.

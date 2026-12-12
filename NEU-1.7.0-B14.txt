@@ -1,0 +1,7 @@
+B14 – Explorer: Anhalten und einheitlicher Tab-Button
+- Anhalten fordert einen kontrollierten Stopp an. Erst nach Ende des Workers öffnet sich der bestehende Aufräumdialog, sofern der Auftrag nicht bereits erfolgreich beendet wurde.
+- Bei unterbrochenen Aufträgen: Fortsetzen, Anhalten, Protokoll; kein separater Verwerfen-Button.
+- Dialog: Aufräumen und Auftrag behalten / Aufräumen und Auftrag verwerfen / Abbrechen. Abbrechen lässt den angehaltenen Auftrag bestehen.
+- Bestehende Eigentums- und Sicherheitsprüfungen bleiben unverändert; bei unvollständigem Aufräumen bleibt der Auftrag erhalten.
+- Neuer Tab verwendet native Button-Größe ohne zusätzliche vertikale Innenabstände, mit dezentem Farbrahmen.
+- Klassischer FolderCopy-Modus unverändert. Native macOS-Prüfung ausstehend.
