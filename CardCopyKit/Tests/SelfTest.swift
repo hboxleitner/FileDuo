@@ -119,6 +119,16 @@ import Foundation
         try check(remaining.count == 5 && remaining.allSatisfy { $0.count == 2 }, "five paired reports retained")
         for group in remaining { try ReportStore.remove(group) }
         try check(try ReportStore.groups(reportFolder).isEmpty && fm.fileExists(atPath: unrelated.path), "delete reports only")
+        let nikonSource = try dir("nikonSource"), nikonTarget = try dir("nikonTarget")
+        try same.write(to: nikonSource.appendingPathComponent("NC_FLLST.DAT"))
+        try same.write(to: nikonSource.appendingPathComponent("image.nef"))
+        let nikon = Worker(flag: StopFlag(), update: { _ in }, pick: { nil }, testStore: store)
+        nikon.forceUnsupportedRenameForTest = true
+        nikon.forceUnsupportedLinkForTest = true
+        nikon.run(sources: [nikonSource], target: nikonTarget, alternative: nil, resume: false)
+        try check(nikon.s.errors == 0 && nikon.s.verified == 1 && nikon.s.systemSkipped == 1, "unsupported rename and link use verified direct copy; Nikon index skipped")
+        try check(try Data(contentsOf: nikonTarget.appendingPathComponent("image.nef")) == same, "fallback image verified")
+        try check(!fm.fileExists(atPath: nikonTarget.appendingPathComponent("NC_FLLST.DAT").path), "no Nikon index output")
         let directSource = try dir("directSource"), directTarget = try dir("directTarget")
         try same.write(to: directSource.appendingPathComponent("direct.nef"))
         let direct = Worker(flag: StopFlag(), update: { _ in }, pick: { nil }, testStore: store)
