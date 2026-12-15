@@ -70,7 +70,7 @@ struct Entry { let url: URL; let relative: String; let size: Int64; let director
 struct Job { let entry: Entry; let output: URL; let root: URL; let alternate: Bool; let kind: String }
 struct Snapshot {
     var plannedDuplicateI = 0; var plannedDuplicateII = 0; var analysis = ""; var sourceFraction = 0.0; var sourceLabel = "–"; var fraction = 0.0; var status = L("Bereit", "Ready"); var speed = "–"; var eta = "–"
-    var existingII = 0; var existingI = 0; var completionNotice: String? = nil; var resumed = 0; var primary = 0; var alternate = 0; var verified = 0; var identical = 0; var errors = 0
+    var systemSkipped = 0; var existingII = 0; var existingI = 0; var completionNotice: String? = nil; var resumed = 0; var primary = 0; var alternate = 0; var verified = 0; var identical = 0; var errors = 0
 }
 
 
@@ -390,7 +390,7 @@ struct ContentView: View {
     @ViewBuilder var progressControls: some View {
         HStack { Text(paused ? L("Pause angefordert / pausiert", "Pause requested / paused") : stats.status).lineLimit(2); Spacer(); Text("\(Int(stats.fraction * 100)) %").font(.headline.monospacedDigit()) }
         ProgressView(value: stats.fraction)
-        HStack { Text(stats.speed); Spacer(); Text(L("Restzeit: \(stats.eta)", "Time remaining: \(stats.eta)")) }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+        HStack { Text(L("Ø \(stats.speed)", "Avg. \(stats.speed)")); Spacer(); Text(L("Restzeit: \(stats.eta)", "Time remaining: \(stats.eta)")) }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
         if busy { Text(stats.sourceLabel).font(.caption).lineLimit(1); ProgressView(value: stats.sourceFraction) }
     }
     var dashboard: some View {
@@ -405,6 +405,7 @@ struct ContentView: View {
                 metric(L("Schon in II", "Already in II"), stats.existingII, "checkmark.circle", .green)
                 metric(L("Fehler", "Errors"), stats.errors, "exclamationmark.triangle", stats.errors > 0 ? .red : .secondary)
                 metric(L("Fortgesetzt", "Resumed"), stats.resumed, "arrow.clockwise", .secondary)
+                metric(L("Nikon-Systemdateien", "Nikon system files"), stats.systemSkipped, "doc.badge.minus", .secondary)
             }
         }
     }
@@ -629,6 +630,7 @@ final class Worker {
             let u = root.appendingPathComponent(name)
             if [".DS_Store", ".Spotlight-V100", ".Trashes", ".fseventsd", ".TemporaryItems"].contains(name) { try record("SYSTEMDATEI AUSGELASSEN \(rel)"); continue }
             let v = try u.resourceValues(forKeys: keys)
+            if v.isRegularFile == true && v.isSymbolicLink != true && name.uppercased() == "NC_FLLST.DAT" { s.systemSkipped += 1; try record("SYSTEMDATEI AUSGELASSEN \(rel)"); continue }
             if v.isSymbolicLink == true { throw CopyFailure(L("Symbolischer Link wird nicht kopiert: \(rel)", "Symbolic link will not be copied: \(rel)")) }
             if v.isDirectory == true { result.append(Entry(url: u, relative: rel, size: 0, directory: true, source: source)); result += try scan(u, rel + "/", source: source) }
             else if v.isRegularFile == true { result.append(Entry(url: u, relative: rel, size: Int64(v.fileSize ?? 0), directory: false, source: source)) }
@@ -671,6 +673,8 @@ final class Worker {
     }
     #if CARD_COPY_TEST
     var forceDirectPublicationForTest = false
+    var forceUnsupportedRenameForTest = false
+    var forceUnsupportedLinkForTest = false
     #endif
     private var publicationMethods: [String: Int] = [:]
     private func unsupported(_ code: Int32) -> Bool { code == ENOTSUP || code == EOPNOTSUPP || code == ENOSYS }
@@ -739,17 +743,29 @@ final class Worker {
         if forceDirectPublicationForTest { method = 2 }
         #endif
         if method == 0 {
-            if renamex_np(temp.path, j.output.path, UInt32(RENAME_EXCL)) == 0 { publicationMethods[volume] = 0; return }
-            let code = errno
+            let code: Int32
+            #if CARD_COPY_TEST
+            if forceUnsupportedRenameForTest { code = ENOTSUP } else {
+                if renamex_np(temp.path, j.output.path, UInt32(RENAME_EXCL)) == 0 { publicationMethods[volume] = 0; return }; code = errno
+            }
+            #else
+            if renamex_np(temp.path, j.output.path, UInt32(RENAME_EXCL)) == 0 { publicationMethods[volume] = 0; return }; code = errno
+            #endif
             if code == EEXIST { throw LateCollision() }
             guard unsupported(code) else { throw CopyFailure("RENAME_EXCL errno \(code): \(j.output.path)") }
             try record("NAS: RENAME_EXCL nicht unterstützt (errno \(code)); versuche Hardlink"); method = 1
         }
         if method == 1 {
-            if Darwin.link(temp.path, j.output.path) == 0 { publicationMethods[volume] = 1; return }
-            let code = errno
+            let code: Int32
+            #if CARD_COPY_TEST
+            if forceUnsupportedLinkForTest { code = ENOTSUP } else {
+                if Darwin.link(temp.path, j.output.path) == 0 { publicationMethods[volume] = 1; return }; code = errno
+            }
+            #else
+            if Darwin.link(temp.path, j.output.path) == 0 { publicationMethods[volume] = 1; return }; code = errno
+            #endif
             if code == EEXIST { throw LateCollision() }
-            guard unsupported(code) else { throw CopyFailure("Hardlink errno \(code): \(j.output.path)") }
+            guard unsupported(code) || code == EPERM || code == EXDEV else { throw CopyFailure("Hardlink errno \(code): \(j.output.path)") }
             try record("NAS: Hardlink nicht unterstützt (errno \(code)); exklusive Direktkopie"); method = 2
         }
         try publishDirect(temp, j, digest: digest, dates: dates); publicationMethods[volume] = method
