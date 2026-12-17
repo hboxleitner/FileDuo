@@ -9,6 +9,8 @@
 
 **Noch nicht im App Store veröffentlicht / Not yet available in the App Store.** The current direct-download DMGs below are older, non-notarized versions. They are not the submitted Store builds. Both Store versions await manual release after approval.
 
+**Source snapshot / Quellcode:** The repository still contains the previous 3.1 / 7.0 source snapshot until the exact final Mac build folder has been reconciled. Der aktuelle Mac-App-Store-Quellcode wird separat abgeglichen.
+
 [FileDuo Support](https://hboxleitner.github.io/FileDuo/#support) · [CardCopy Support](https://hboxleitner.github.io/FileDuo/cardcopy.html#support) · [Privacy / Datenschutz](https://hboxleitner.github.io/FileDuo/privacy.html) · fileduo@gmx.de
 
 ## Studio screenshots / Aktuelle Screenshots
