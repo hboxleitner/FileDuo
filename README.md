@@ -1,4 +1,27 @@
-# FileDuo 3.1 & CardCopy 7.0
+# FileDuo & CardCopy — Studio Edition
+
+## Aktueller Stand / Current status — 17.12.2026
+
+| App | Mac App Store | GitHub-DMG / direct download |
+|---|---|---|
+| FileDuo | 3.1.1 (30151) — submitted for review / zur Prüfung eingereicht | 3.1 (30100) |
+| CardCopy | 7.0.1 (126) — submitted for review / zur Prüfung eingereicht | 7.0 (75) |
+
+**Noch nicht im App Store veröffentlicht / Not yet available in the App Store.** The current direct-download DMGs below are older, non-notarized versions. They are not the submitted Store builds. Both Store versions await manual release after approval.
+
+[FileDuo Support](https://hboxleitner.github.io/FileDuo/#support) · [CardCopy Support](https://hboxleitner.github.io/FileDuo/cardcopy.html#support) · [Privacy / Datenschutz](https://hboxleitner.github.io/FileDuo/privacy.html) · fileduo@gmx.de
+
+## Studio screenshots / Aktuelle Screenshots
+
+![FileDuo 3.1.1](docs/screenshots/store/fileduo-01-FileExplorer-Dunkel.jpg)
+
+![CardCopy 7.0.1](docs/screenshots/store/cardcopy-01-CardCopy-Dunkel.jpg)
+
+[Screenshots FileDuo and CardCopy](docs/screenshots/store/) — original UI, example paths and names anonymized.
+
+---
+
+## Bisheriger Direktdownload / Previous direct-download release
 
 **Native macOS applications · Swift & SwiftUI · Apple Silicon & Intel · macOS 13+**
 
