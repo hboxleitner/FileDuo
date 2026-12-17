@@ -1,5 +1,7 @@
 # FileDuo & CardCopy — Studio Edition
 
+[Alle Apps / All apps](https://hboxleitner.github.io/)
+
 ## Aktueller Stand / Current status — 17.12.2026
 
 | App | Mac App Store | GitHub-DMG / direct download |
